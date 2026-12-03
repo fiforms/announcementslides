@@ -23,7 +23,7 @@ class LibraryItem extends Model
     public const AUDIO = 'audio';
 
     protected $fillable = [
-        'kind', 'title', 'sha256', 'filename', 'original_filename', 'disk', 'disk_path', 'mime_type',
+        'kind', 'title', 'description', 'sha256', 'filename', 'original_filename', 'disk', 'disk_path', 'mime_type',
         'file_size', 'thumbnail_path', 'poster_path', 'image_width', 'image_height', 'duration_seconds', 'has_sound', 'overlay_settings', 'created_by',
     ];
 

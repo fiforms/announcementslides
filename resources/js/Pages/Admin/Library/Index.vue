@@ -1,8 +1,9 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import LibraryLightbox from '@/Components/LibraryLightbox.vue';
 import { useChunkedUpload } from '@/Composables/useChunkedUpload.js';
 
 const props = defineProps({
@@ -80,29 +81,18 @@ function duration(seconds) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function removeBackground(item) {
-    if (confirm(t('library.delete_background_confirm', { title: item.title }))) {
-        router.delete(route('admin.library.destroy', item.id), { preserveScroll: true });
-    }
-}
-
 // ── Templates ──
 const adding = ref(false);
 const form = useForm({ title: '' });
 
-function toggleSound(item) {
-    router.patch(route('admin.library.update', item.id), { has_sound: !item.has_sound }, { preserveScroll: true });
-}
 function createTemplate() {
     form.post(route('admin.library.templates.store'));
 }
-function removeTemplate(item) {
-    if (confirm(t('library.delete_template_confirm', { title: item.title }))) {
-        router.delete(route('admin.library.destroy', item.id), { preserveScroll: true });
-    }
-}
+// ── Lightbox: backgrounds and templates open in it; its pencil holds the write operations ──
+const openId = ref(null);
+const openItem = computed(() => [...props.backgrounds, ...props.templates].find((i) => i.id === openId.value) ?? null);
 
-// ── Rename (both kinds) ──
+// ── Rename (audio cards) ──
 function rename(item) {
     const title = prompt(t('library.rename'), item.title);
     if (title && title.trim() && title !== item.title) {
@@ -152,25 +142,22 @@ const linkBtn = 'text-xs font-medium text-gray-600 hover:text-indigo-700';
 
             <p v-if="!backgrounds.length" class="text-sm text-gray-500">{{ $t('library.no_backgrounds') }}</p>
             <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                <div v-for="item in backgrounds" :key="item.id" :class="card">
+                <button v-for="item in backgrounds" :key="item.id" type="button" :class="card" class="group text-left focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    @click="openId = item.id">
                     <div class="relative aspect-video bg-slate-100">
                         <img v-if="item.thumbnail_url" :src="item.thumbnail_url" :alt="item.title" class="h-full w-full object-cover" loading="lazy" />
                         <div v-else class="flex h-full items-center justify-center text-xs text-gray-500">{{ $t('library.processing') }}</div>
                         <span v-if="item.is_video" class="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">{{ $t('library.video') }}</span>
                         <span v-if="item.is_video && item.has_sound" class="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">{{ $t('library.sound') }}</span>
+                        <span v-if="item.is_video" class="absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition group-hover:bg-black/25 group-hover:opacity-100">
+                            <svg class="h-10 w-10 drop-shadow" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                        </span>
                     </div>
                     <div class="space-y-1 p-3">
                         <div class="truncate text-sm font-medium text-gray-900" :title="item.title">{{ item.title }}</div>
                         <div class="text-xs text-gray-500">{{ $t('library.used_by', { n: item.uses }) }}</div>
-                        <div class="flex gap-3 pt-1">
-                            <button type="button" :class="linkBtn" @click="rename(item)">{{ $t('library.rename') }}</button>
-                            <button v-if="item.is_video" type="button" :class="linkBtn" @click="toggleSound(item)">
-                                {{ item.has_sound ? $t('library.make_silent') : $t('library.has_sound') }}
-                            </button>
-                            <button type="button" class="text-xs font-medium text-red-600 hover:text-red-800" @click="removeBackground(item)">{{ $t('library.delete') }}</button>
-                        </div>
                     </div>
-                </div>
+                </button>
             </div>
         </section>
 
@@ -233,22 +220,19 @@ const linkBtn = 'text-xs font-medium text-gray-600 hover:text-indigo-700';
 
             <p v-if="!templates.length" class="text-sm text-gray-500">{{ $t('library.no_templates') }}</p>
             <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                <div v-for="item in templates" :key="item.id" :class="card">
+                <button v-for="item in templates" :key="item.id" type="button" :class="card" class="text-left focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    @click="openId = item.id">
                     <!-- The SVG shown as an image over a checkerboard, so transparency reads. -->
                     <div class="aspect-video bg-slate-700 bg-[linear-gradient(45deg,#64748b_25%,transparent_25%,transparent_75%,#64748b_75%),linear-gradient(45deg,#64748b_25%,transparent_25%,transparent_75%,#64748b_75%)] bg-[length:16px_16px] bg-[position:0_0,8px_8px]">
                         <img v-if="item.ready" :src="item.preview_url" :alt="item.title" class="h-full w-full object-contain" loading="lazy" />
                         <div v-else class="flex h-full items-center justify-center px-3 text-center text-xs text-slate-200">{{ $t('library.template_empty') }}</div>
                     </div>
-                    <div class="space-y-1 p-3">
+                    <div class="p-3">
                         <div class="truncate text-sm font-medium text-gray-900" :title="item.title">{{ item.title }}</div>
-                        <div class="flex gap-3 pt-1">
-                            <a :href="route('admin.library.templates.edit', item.id)" :class="linkBtn">{{ $t('library.edit_template') }}</a>
-                            <button type="button" :class="linkBtn" @click="rename(item)">{{ $t('library.rename') }}</button>
-                            <button type="button" class="text-xs font-medium text-red-600 hover:text-red-800" @click="removeTemplate(item)">{{ $t('library.delete') }}</button>
-                        </div>
                     </div>
-                </div>
+                </button>
             </div>
         </section>
+    <LibraryLightbox :item="openItem" @close="openId = null" />
     </AdminLayout>
 </template>

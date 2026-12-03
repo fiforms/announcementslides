@@ -1146,7 +1146,22 @@
         "audio_hint": "Background music for shows: MP3, M4A or WebM audio. Identical files are stored only once.",
         "no_audio": "No audio yet.",
         "delete_audio_confirm": "Remove \"{title}\" from the library? Shows using it as background music lose it.",
-        "used_by_shows": "Used by {n} show(s)"
+        "used_by_shows": "Used by {n} show(s)",
+        "close": "Close",
+        "edit": "Edit",
+        "name": "Name",
+        "description": "Description",
+        "no_description": "No description yet.",
+        "save": "Save",
+        "meta_dimensions": "Dimensions",
+        "meta_duration": "Duration",
+        "meta_audio": "Audio",
+        "meta_silent": "Silent",
+        "meta_size": "File size",
+        "meta_type": "Type",
+        "meta_filename": "Original file",
+        "meta_used": "Usage",
+        "meta_added": "Added"
     },
     "help": {
         "title": "Help",
