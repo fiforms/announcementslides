@@ -1146,7 +1146,22 @@
         "audio_hint": "Música de fondo para los programas: audio MP3, M4A o WebM. Los archivos idénticos se almacenan una sola vez.",
         "no_audio": "Todavía no hay audio.",
         "delete_audio_confirm": "¿Quitar \"{title}\" de la biblioteca? Los programas que lo usan como música de fondo la perderán.",
-        "used_by_shows": "Usado por {n} programa(s)"
+        "used_by_shows": "Usado por {n} programa(s)",
+        "close": "Cerrar",
+        "edit": "Editar",
+        "name": "Nombre",
+        "description": "Descripción",
+        "no_description": "Aún no hay descripción.",
+        "save": "Guardar",
+        "meta_dimensions": "Dimensiones",
+        "meta_duration": "Duración",
+        "meta_audio": "Audio",
+        "meta_silent": "Sin sonido",
+        "meta_size": "Tamaño",
+        "meta_type": "Tipo",
+        "meta_filename": "Archivo original",
+        "meta_used": "Uso",
+        "meta_added": "Agregado"
     },
     "help": {
         "title": "Ayuda",

@@ -172,8 +172,9 @@ class LibraryController extends Controller
     public function update(Request $request, LibraryItem $item): RedirectResponse
     {
         $data = $request->validate([
-            'title'     => 'sometimes|required|string|max:255',
-            'has_sound' => 'sometimes|boolean',
+            'title'       => 'sometimes|required|string|max:255',
+            'description' => 'sometimes|nullable|string|max:2000',
+            'has_sound'   => 'sometimes|boolean',
         ]);
         $item->update($data);
 
@@ -266,6 +267,8 @@ class LibraryController extends Controller
             'id'            => $i->id,
             'kind'          => $i->kind,
             'title'         => $i->title,
+            'description'   => $i->description,
+            'original_filename' => $i->original_filename,
             'file_url'      => $i->file_url,
             'preview_url'   => $i->preview_url,
             'thumbnail_url' => $i->thumbnail_url,
