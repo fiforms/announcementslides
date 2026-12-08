@@ -144,4 +144,61 @@ class PromoShowTest extends TestCase
         $this->get(route('slides.show', $slide->token))
             ->assertInertia(fn (Assert $page) => $page->where('promoToken', null));
     }
+
+    public function test_admin_can_move_a_slide_to_another_playlist_at_every_site(): void
+    {
+        [$from, $slide, $fromCopies] = $this->promo();
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        // Target playlist exists at Church A only; Church B (and a third site) lack it.
+        $target = GlobalShowTemplate::create(['name' => 'Series', 'play_mode' => 'menu']);
+        $existing = Show::create(['entity_id' => $fromCopies[0]->entity_id, 'global_template_id' => $target->id, 'name' => 'Series', 'auto_delete_when_empty' => true]);
+        $third = Entity::create(['name' => 'Church C']);
+
+        $this->actingAs($admin)
+            ->post(route('admin.playlists.slides.move', [$from, $slide]), ['target_id' => $target->id])
+            ->assertRedirect();
+
+        // Gone from every copy of the source.
+        foreach ($fromCopies as $copy) {
+            $this->assertDatabaseMissing('show_slides', ['show_id' => $copy->id, 'slide_id' => $slide->id]);
+        }
+
+        // Present at every site's copy of the target, created where missing.
+        $this->assertSame(3, Show::where('global_template_id', $target->id)->count());
+        $this->assertSame(1, Show::where('global_template_id', $target->id)->where('entity_id', $third->id)->count());
+        foreach (Show::where('global_template_id', $target->id)->get() as $copy) {
+            $this->assertDatabaseHas('show_slides', ['show_id' => $copy->id, 'slide_id' => $slide->id]);
+        }
+
+        $this->assertSame('menu', Show::where('entity_id', $third->id)->where('global_template_id', $target->id)->value('play_mode'));
+        $this->assertSame([$slide->id], $target->slidesQuery()->pluck('slides.id')->all());
+        $this->assertSame([], $from->slidesQuery()->pluck('slides.id')->all());
+    }
+
+    public function test_move_rejects_same_playlist_and_slides_not_in_the_source(): void
+    {
+        [$from, $slide] = $this->promo();
+        $other = GlobalShowTemplate::create(['name' => 'Other']);
+        $stray = Slide::create(['title' => 'Stray', 'status' => 'published', 'uploaded_by' => User::factory()->create()->id]);
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->post(route('admin.playlists.slides.move', [$from, $slide]), ['target_id' => $from->id])
+            ->assertSessionHasErrors('target_id');
+
+        $this->actingAs($admin)
+            ->post(route('admin.playlists.slides.move', [$from, $stray]), ['target_id' => $other->id])
+            ->assertNotFound();
+    }
+
+    public function test_non_admin_cannot_move_a_slide(): void
+    {
+        [$from, $slide] = $this->promo();
+        $other = GlobalShowTemplate::create(['name' => 'Other']);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('admin.playlists.slides.move', [$from, $slide]), ['target_id' => $other->id])
+            ->assertForbidden();
+    }
 }

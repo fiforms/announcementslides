@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 
-defineProps({
+const props = defineProps({
     promos: { type: Array, default: () => [] },
 });
 
@@ -34,6 +34,14 @@ function saveRename(promo) {
 function detachSlide(promo, slide) {
     if (confirm(`Remove "${slide.title}" from "${promo.name}" at every site? The slide itself is kept.`)) {
         router.delete(route('admin.playlists.slides.detach', [promo.id, slide.id]), { preserveScroll: true });
+    }
+}
+
+function moveSlide(promo, slide, targetId) {
+    const target = props.promos.find(p => p.id === Number(targetId));
+    if (!target) return;
+    if (confirm(`Move "${slide.title}" from "${promo.name}" to "${target.name}" at every site?`)) {
+        router.post(route('admin.playlists.slides.move', [promo.id, slide.id]), { target_id: target.id }, { preserveScroll: true });
     }
 }
 
@@ -167,6 +175,12 @@ function slideState(slide) {
                                 class="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors">
                                 Edit
                             </Link>
+                            <select v-if="promos.length > 1" value="" aria-label="Move to playlist"
+                                @change="moveSlide(promo, slide, $event.target.value); $event.target.value = ''"
+                                class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                <option value="" disabled>Move to playlist…</option>
+                                <option v-for="other in promos.filter(p => p.id !== promo.id)" :key="other.id" :value="other.id">{{ other.name }}</option>
+                            </select>
                             <button type="button" @click="detachSlide(promo, slide)"
                                 class="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors">
                                 Remove

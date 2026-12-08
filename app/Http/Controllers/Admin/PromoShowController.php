@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\DistributeGlobalSeparateShow;
 use App\Models\GlobalShowTemplate;
 use App\Models\Language;
 use App\Models\Show;
@@ -108,6 +109,33 @@ class PromoShowController extends Controller
             ->delete();
 
         return back()->with('success', 'Slide removed from the playlist at every site.');
+    }
+
+    /**
+     * Move a slide from this playlist into another: it leaves every site's
+     * copy of this one and joins every site's copy of the target (created at
+     * sites that lack it). The slide keeps its token and link. No new
+     * availability notice goes out; the slide was already announced.
+     */
+    public function moveSlide(Request $request, GlobalShowTemplate $promo, Slide $slide)
+    {
+        $data = $request->validate([
+            'target_id' => ['required', 'integer', Rule::notIn([$promo->id]), 'exists:global_show_templates,id'],
+        ]);
+        $target = GlobalShowTemplate::findOrFail($data['target_id']);
+
+        abort_unless($promo->slidesQuery()->whereKey($slide->id)->exists(), 404);
+
+        DB::transaction(function () use ($promo, $target, $slide) {
+            DB::table('show_slides')
+                ->where('slide_id', $slide->id)
+                ->whereIn('show_id', $promo->shows()->select('id'))
+                ->delete();
+
+            DistributeGlobalSeparateShow::fanOut($target, $slide);
+        });
+
+        return back()->with('success', "Slide moved to \"{$target->name}\" at every site.");
     }
 
     /**
