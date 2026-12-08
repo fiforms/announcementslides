@@ -124,6 +124,7 @@ STREAM_KEYS = {
     "srtStreamId": str, "srtLatency": int,
     "ristListenPort": int, "ristUrl": str, "ristProfile": str, "ristSecret": str,
     "ristAesType": int, "ristLatency": int,
+    "ristMulticastGroup": str, "ristMulticastInterface": str, "ristMulticastSources": str,
 }
 
 

@@ -137,13 +137,44 @@ def test_rejects_unknown_engine():
         srt_sink.update_settings({"receiver_engine": "gstreamer"})
 
 
-def test_multicast_always_uses_the_legacy_bridge(airshow_on):
+def test_multicast_needs_an_airshow_that_can_join_groups(airshow_on, monkeypatch):
     srt_sink.update_settings({
         "mode": "rist_multicast", "multicast_group": "239.1.2.3", "multicast_passphrase": "MulticastPass1",
     })
     srt_sink.set_local_enabled(True)
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: False)
     assert not srt_sink.use_airshow()
-    assert _stream_file(airshow_on) == {}
+    assert srt_sink.airshow_stream_settings() is None
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: True)
+    assert srt_sink.use_airshow()
+
+
+def test_rist_multicast_settings(airshow_on, monkeypatch):
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: True)
+    srt_sink.update_settings({
+        "mode": "rist_multicast", "multicast_group": "239.1.2.3", "multicast_port": 5004,
+        "multicast_passphrase": "MulticastPass1", "rist_encryption_bits": 256, "rist_buffer_ms": 300,
+        "enabled": True,
+    })
+    assert _stream_file(airshow_on) == {
+        "ristListenPort": 5004, "ristMulticastGroup": "239.1.2.3", "ristSecret": "MulticastPass1",
+        "ristMulticastSources": "0.0.0.0/0", "ristProfile": "main", "ristAesType": 256, "ristLatency": 300,
+    }
+
+
+def test_airshow_multicast_probe_reads_the_binary(tmp_path, monkeypatch):
+    binary = tmp_path / "airshow"
+    monkeypatch.setattr(srt_sink, "AIRSHOW", str(binary))
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF stream/ristListenPort")
+    assert not srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF stream/ristMulticastGroup\x00")
+    assert srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.unlink()
+    assert not srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
 
 
 def test_srt_listener_settings(airshow_on):

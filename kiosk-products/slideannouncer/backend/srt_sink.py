@@ -70,6 +70,7 @@ AIRSHOW_MIN_VERSION = (0, 2, 0)
 # the wrapper has them at boot before this backend is up. Holds the passphrase
 # like SRT_SINK_FILE, so the same permissions.
 AIRSHOW_STREAM_FILE = Path("/data/status/airshow-stream.json")
+MULTICAST_ANY_SOURCE = "0.0.0.0/0"
 
 # Read directly by srt_stream_bridge.py (same process, same venv — no
 # more cross-process duplication the way the old standalone
@@ -299,13 +300,26 @@ def _parse_version(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in match[1].split(".")) if match else (0,)
 
 
+@functools.cache
+def airshow_multicast_usable() -> bool:
+    """Whether this AirShow can join a RIST multicast group. 0.2.0+fiforms1 can
+    stream but not do that, and the version number doesn't tell them apart, so
+    look for the setting's name in the binary. Cached like airshow_usable()."""
+    try:
+        with open(AIRSHOW, "rb") as binary:
+            return b"ristMulticastGroup" in binary.read()
+    except OSError:
+        return False
+
+
 def use_airshow(config: dict | None = None) -> bool:
     """Whether AirShow, not the ffmpeg bridge, receives this config's stream:
-    it's the selected engine and is usable here. RIST multicast isn't
-    something AirShow can do (its RIST receiver binds a unicast port), so that
-    mode always uses the bridge."""
+    it's the selected engine and is usable here (RIST multicast needs a newer
+    AirShow than the other modes)."""
     config = config or read_config()
-    return config["receiver_engine"] == "airshow" and config["mode"] != "rist_multicast" and airshow_usable()
+    if config["receiver_engine"] != "airshow" or not airshow_usable():
+        return False
+    return config["mode"] != "rist_multicast" or airshow_multicast_usable()
 
 
 def rist_available(config: dict | None = None) -> bool:
@@ -332,6 +346,17 @@ def airshow_stream_settings(config: dict | None = None) -> dict | None:
         }
     if mode == "rist_unicast":
         target = {"ristListenPort": RIST_PORT, "ristSecret": config["passphrase"]}
+    elif mode == "rist_multicast":
+        target = {
+            "ristListenPort": config["multicast_port"],
+            "ristMulticastGroup": config["multicast_group"],
+            "ristSecret": config["multicast_passphrase"],
+            # AirShow never shows an unlisted multicast sender without asking,
+            # and nobody is there to ask. The encrypted Main Profile secret is
+            # the credential (a sender without it shows nothing), so any source
+            # address is let through.
+            "ristMulticastSources": MULTICAST_ANY_SOURCE,
+        }
     else:  # rist_caller
         target = {
             "ristUrl": f"rist://{config['sender_host']}:{config['sender_port']}",

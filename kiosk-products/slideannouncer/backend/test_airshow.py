@@ -214,9 +214,11 @@ def test_script_reads_only_known_well_typed_stream_keys(tmp_path):
     assert script.read_stream_settings(path) == {}
     path.write_text(json.dumps({"stream": {
         "srtListenPort": 7002, "srtPassphrase": "pass phrase", "srtLatency": "100",  # wrong type
-        "ristSecret": "bad\nnewline", "evil": "x", "srtUrl": "", "ristAesType": True,
+        "ristSecret": "bad\nnewline", "evil": "x", "ristMulticastGroup": "239.1.2.3", "srtUrl": "", "ristAesType": True,
     }}))
-    assert script.read_stream_settings(path) == {"srtListenPort": 7002, "srtPassphrase": "pass phrase"}
+    assert script.read_stream_settings(path) == {
+        "srtListenPort": 7002, "srtPassphrase": "pass phrase", "ristMulticastGroup": "239.1.2.3",
+    }
 
 
 def test_script_stream_section_quotes_strings():

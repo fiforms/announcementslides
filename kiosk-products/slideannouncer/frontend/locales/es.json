@@ -30,7 +30,7 @@
                 "airshow": "AirShow decodifica y muestra la transmisión por sí mismo, con mucho menos retraso que el navegador. La presentación se aparta mientras se reproduce una transmisión y vuelve unos segundos después de que termina.",
                 "legacy": "La transmisión se convierte y se reproduce dentro de la página de la presentación. Es más lento, pero la presentación nunca se detiene. Úselo si AirShow tiene problemas con su emisor."
             },
-            "engineMulticastNote": "AirShow no admite RIST Multicast, así que este modo usa el reproductor del navegador.",
+            "engineMulticastNote": "Este AirShow es demasiado antiguo para unirse a un grupo RIST multicast, así que este modo usa el reproductor del navegador.",
             "serverDisabled": "Activado aquí, pero desactivado para toda la flota desde el panel de administración — contacte al administrador de AnnouncementSlides de su iglesia.",
             "passphrase": "Frase de contraseña",
             "regenerate": "Regenerar",

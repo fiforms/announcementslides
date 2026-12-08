@@ -147,14 +147,21 @@ enough; `srt_sink.airshow_usable()` checks the `dpkg` version):
 |---|---|---|
 | Does the work | AirShow, behind the kiosk | `srt_stream_bridge.py` (ffmpeg → WebSocket → MSE in Chromium) |
 | Slideshow while it plays | stopped, like a cast; back about 5 s + Chromium start after | keeps running; video is an element in the page |
-| Modes | SRT listener, RIST unicast listener, RIST unicast caller | those, plus RIST multicast |
+| Modes | SRT listener, RIST unicast listener, RIST unicast caller, RIST multicast | all four |
 | Debug overlay | no (AirShow has its own HUD) | yes |
 
-RIST multicast always uses the browser player (AirShow's RIST receiver binds a
-unicast port). A Revelation master's `rist-screen` push also still uses it: that
-connection is created while the kiosk page is running, and AirShow only reads
-its settings at start. With AirShow selected, the bridge therefore only handles
-those pushes and never binds the configured port.
+RIST multicast needs AirShow 0.2.0+fiforms2 or later (`ristMulticastGroup`;
+`srt_sink.airshow_multicast_usable()` looks for the setting's name in the
+binary, since the version number alone doesn't separate fiforms1 from
+fiforms2). On an older AirShow that mode uses the browser player. It stays
+Main Profile with the passphrase, as on the browser path. AirShow won't show an
+unlisted multicast sender without a prompt, and nobody is there to answer one, so
+`ristMulticastSources` is set to `0.0.0.0/0`: the passphrase is the credential,
+and a sender without it shows nothing. A Revelation master's `rist-screen` push
+still uses the browser player: that connection is created while the kiosk page
+is running, and AirShow only reads its settings at start. With AirShow selected,
+the bridge therefore only handles those pushes and never binds the configured
+port.
 
 **How the settings reach AirShow.** AirShow has no flags for streams, only the
 `[stream]` section of its settings file. `backend/srt_sink.py` derives the keys
@@ -385,7 +392,7 @@ spaces. Names and identifiers come from the senders, so treat them as untrusted.
   Windows' short approval window.
 - The hook's casting flag survives AirShow's 5 s `end` delay without flicker.
 - LAN video receiver on AirShow (needs AirShow 0.2.0 in `image/debs.lock`): SRT
-  listener, RIST unicast listener and RIST unicast caller each play from OBS or
+  listener, RIST unicast listener, unicast caller and multicast (wired) each play from OBS or
   ffmpeg with the slideshow stopped and returning after; picture, audio, CPU
   and decoder choice on a Pi 4B (software or v4l2 decode, 1080p vs
   `maxResolution`), latency against the browser player; changing the passphrase

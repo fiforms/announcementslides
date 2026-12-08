@@ -30,7 +30,7 @@
                 "airshow": "AirShow decodes and shows the stream itself, which adds much less delay than the browser. The slideshow steps aside while a stream plays and returns a few seconds after it ends.",
                 "legacy": "The stream is converted and played inside the slideshow page. Slower, but the slideshow never stops. Use this if AirShow has trouble with your sender."
             },
-            "engineMulticastNote": "RIST Multicast isn't supported by AirShow, so this mode uses the browser player.",
+            "engineMulticastNote": "This AirShow is too old to join a RIST multicast group, so this mode uses the browser player.",
             "serverDisabled": "Turned on here, but disabled fleet-wide from the admin dashboard — contact your church's AnnouncementSlides admin.",
             "passphrase": "Passphrase",
             "regenerate": "Regenerate",
