@@ -201,3 +201,85 @@ def test_status_reports_pause_only_while_background_runs(tmp_path, monkeypatch):
     airshow.write_settings({"enabled": True, "background": True})
     assert asyncio.run(airshow.status()) == {
         "installed": True, "enabled": True, "background": True, "paused_for": ["video_stream"]}
+
+
+# --- AirShow as the LAN video receiver (stream settings) ------------------
+
+def test_script_reads_only_known_well_typed_stream_keys(tmp_path):
+    import json
+    script = _load_script()
+    path = tmp_path / "airshow-stream.json"
+    assert script.read_stream_settings(path) == {}  # missing file
+    path.write_text("not json")
+    assert script.read_stream_settings(path) == {}
+    path.write_text(json.dumps({"stream": {
+        "srtListenPort": 7002, "srtPassphrase": "pass phrase", "srtLatency": "100",  # wrong type
+        "ristSecret": "bad\nnewline", "evil": "x", "srtUrl": "", "ristAesType": True,
+    }}))
+    assert script.read_stream_settings(path) == {"srtListenPort": 7002, "srtPassphrase": "pass phrase"}
+
+
+def test_script_stream_section_quotes_strings():
+    script = _load_script()
+    text = script.stream_section({"srtListenPort": 7002, "srtPassphrase": 'a,b"c\\d'})
+    assert text == '[stream]\nsrtListenPort=7002\nsrtPassphrase="a,b\\"c\\\\d"\n'
+
+
+def test_script_apply_stream_settings_replaces_only_its_section(tmp_path):
+    script = _load_script()
+    conf = tmp_path / "AirShow" / "AirShow.conf"
+    conf.parent.mkdir()
+    conf.write_text("[app]\nfirstLaunchComplete=true\n\n[stream]\nsrtListenPort=1\n\n[security]\ntrustedDevices=a, b\n")
+    script.apply_stream_settings({"srtListenPort": 7002}, conf)
+    assert conf.read_text() == (
+        "[app]\nfirstLaunchComplete=true\n\n[security]\ntrustedDevices=a, b\n\n[stream]\nsrtListenPort=7002\n"
+    )
+    assert oct(conf.stat().st_mode & 0o777) == "0o600"
+    script.apply_stream_settings({}, conf)
+    assert conf.read_text() == "[app]\nfirstLaunchComplete=true\n\n[security]\ntrustedDevices=a, b\n"
+
+
+def test_script_apply_stream_settings_creates_file_and_skips_no_op(tmp_path):
+    script = _load_script()
+    conf = tmp_path / "cfg" / "AirShow" / "AirShow.conf"
+    script.apply_stream_settings({}, conf)
+    assert not conf.exists()
+    script.apply_stream_settings({"ristListenPort": 5000}, conf)
+    assert conf.read_text() == "[stream]\nristListenPort=5000\n"
+    before = conf.stat().st_mtime_ns
+    script.apply_stream_settings({"ristListenPort": 5000}, conf)
+    assert conf.stat().st_mtime_ns == before
+
+
+def test_script_wanted_combines_mirroring_and_stream(tmp_path):
+    script = _load_script()
+    off = {"enabled": False, "background": False}
+    assert script.wanted(off, {}) == (False, ())
+    assert not script.airshow_wanted(script.wanted(off, {}))
+    assert script.airshow_wanted(script.wanted(off, {"srtListenPort": 1}))
+    assert script.airshow_wanted(script.wanted({"enabled": True, "background": True}, {}))
+    # the feature switch alone isn't mirroring: background has to be on too
+    assert not script.airshow_wanted(script.wanted({"enabled": True, "background": False}, {}))
+
+
+def test_script_stream_only_airshow_runs_with_no_protocols():
+    script = _load_script()
+    assert "--policy" not in script.background_argv("/x/s")
+    argv = script.background_argv("/x/s", mirroring=False)
+    assert argv[argv.index("--policy") + 1] == "closed"
+    assert "known-only" in argv
+
+
+def test_script_prepare_registry_runs_for_a_stream_receiver(tmp_path, monkeypatch):
+    script = _load_script()
+    calls = []
+    monkeypatch.setattr(script, "SETTINGS_FILE", tmp_path / "airshow.json")
+    monkeypatch.setattr(script, "STREAM_FILE", tmp_path / "airshow-stream.json")
+    monkeypatch.setattr(script.os, "access", lambda *_: True)
+    monkeypatch.setattr(script.subprocess, "run", lambda argv, **kw: calls.append(argv) or
+                        script.subprocess.CompletedProcess(argv, 0, "", ""))
+    script.prepare_registry("background")
+    assert calls == []
+    script.STREAM_FILE.write_text('{"stream": {"srtListenPort": 7002}}')
+    script.prepare_registry("background")
+    assert calls == [[script.AIRSHOW, "--help"]]

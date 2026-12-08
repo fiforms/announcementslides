@@ -105,8 +105,13 @@ def _srt_sink_response(config: dict) -> dict:
         # For the configured mode (SRT, RIST unicast, or the multicast group
         # a RIST sender transmits to) — see srt_sink.sender_url().
         "connect_url": srt_sink.sender_url(socket.gethostname(), config),
-        "rist_supported": srt_sink.rist_supported(),
+        "rist_supported": srt_sink.rist_available(config),
         "rist_port": srt_sink.RIST_PORT,
+        # What the Settings page offers and shows: whether the AirShow
+        # receiver can be chosen on this device, and which one this config
+        # actually uses (multicast always falls back to the legacy bridge).
+        "airshow_available": srt_sink.airshow_usable(),
+        "engine_in_use": "airshow" if srt_sink.use_airshow(config) else "legacy",
     }
 
 
@@ -127,6 +132,7 @@ def srt_sink_set(body: SrtSinkEnableRequest):
 class SrtSinkSettingsRequest(BaseModel):
     # All optional — only the fields sent are changed.
     mode: str | None = None
+    receiver_engine: str | None = None
     passphrase: str | None = None
     multicast_group: str | None = None
     multicast_port: int | None = None

@@ -32,6 +32,7 @@ old external srt-sink-monitor.py daemon required).
 import functools
 import ipaddress
 import json
+import os
 import re
 import secrets
 import string
@@ -46,6 +47,29 @@ SRT_SINK_FILE = Path("/data/status/srt-sink.json")
 # master as the RIST listener and this device as the caller — see
 # read_rist_push() / push_input_args().
 RIST_PUSH_FILE = Path("/data/status/rist-push.json")
+
+# --- Receiver engines ----------------------------------------------------
+# "airshow" — AirShow (docs/AIRSHOW.md) receives the stream itself with a
+#             GStreamer pipeline straight to the screen: much lower latency
+#             than the browser path, and no Chromium involvement. This module
+#             only publishes what AirShow should listen for (see
+#             airshow_stream_settings()); the session wrapper
+#             (image/system/scripts/slide-announcer-airshow) applies it.
+# "legacy"  — the original path: ffmpeg remuxes the stream to fragmented MP4
+#             and srt_stream_bridge.py feeds it to the kiosk page over a
+#             WebSocket. Kept as a fallback (Settings > LAN Video Receiver).
+# AirShow is used when it's selected AND usable (see use_airshow()); a Revelation
+# master's rist-screen push still runs through the legacy bridge either way.
+ENGINES = ("airshow", "legacy")
+DEFAULT_ENGINE = "airshow"
+AIRSHOW = "/usr/bin/airshow"
+# First AirShow release with SRT/RIST receiving.
+AIRSHOW_MIN_VERSION = (0, 2, 0)
+# The [stream] keys for AirShow's settings file, written by backend (here)
+# whenever a setting changes and applied by the session wrapper. Persistent so
+# the wrapper has them at boot before this backend is up. Holds the passphrase
+# like SRT_SINK_FILE, so the same permissions.
+AIRSHOW_STREAM_FILE = Path("/data/status/airshow-stream.json")
 
 # Read directly by srt_stream_bridge.py (same process, same venv — no
 # more cross-process duplication the way the old standalone
@@ -176,6 +200,7 @@ def _write_raw(data: dict) -> None:
     SRT_SINK_FILE.parent.mkdir(parents=True, exist_ok=True)
     SRT_SINK_FILE.write_text(json.dumps(data))
     SRT_SINK_FILE.chmod(0o640)
+    sync_airshow_stream()
 
 
 def read_config() -> dict:
@@ -186,6 +211,7 @@ def read_config() -> dict:
         "local_enabled": bool(data.get("local_enabled", False)),
         "server_allows": data.get("server_allows", True) is not False,
         "mode": mode if mode in MODES else DEFAULT_MODE,
+        "receiver_engine": data.get("receiver_engine") if data.get("receiver_engine") in ENGINES else DEFAULT_ENGINE,
         "passphrase": data.get("passphrase", ""),
         "debug_overlay": bool(data.get("debug_overlay", False)),
         "srt_latency_ms": _clamp_latency_ms(data.get("srt_latency_ms", DEFAULT_SRT_LATENCY_MS)),
@@ -222,17 +248,17 @@ def effective_enabled(config: dict | None = None) -> bool:
     """What srt_stream_bridge.py actually acts on — both the local toggle
     and the server's force-disable switch have to allow it, and the
     selected mode has to be fully configured (a multicast group or sender
-    host, and the sender's passphrase, entered; RIST modes also need RIST support in
-    this device's ffmpeg)."""
+    host, and the sender's passphrase, entered; RIST modes also need RIST
+    support in whichever engine will receive them — see rist_available())."""
     config = config or read_config()
     if not (config["local_enabled"] and config["server_allows"]):
         return False
     if config["mode"] == "rist_multicast":
-        return bool(config["multicast_group"] and config["multicast_passphrase"]) and rist_supported()
+        return bool(config["multicast_group"] and config["multicast_passphrase"]) and rist_available(config)
     if config["mode"] == "rist_caller":
-        return bool(config["sender_host"] and config["sender_passphrase"]) and rist_supported()
+        return bool(config["sender_host"] and config["sender_passphrase"]) and rist_available(config)
     if config["mode"] == "rist_unicast":
-        return bool(config["passphrase"]) and rist_supported()
+        return bool(config["passphrase"]) and rist_available(config)
     return bool(config["passphrase"])
 
 
@@ -248,6 +274,98 @@ def rist_supported() -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return any(line.strip() == "rist" for line in out.splitlines())
+
+
+@functools.cache
+def airshow_usable() -> bool:
+    """Whether the installed AirShow can receive SRT/RIST streams: present,
+    and a release new enough (0.2.0 added streams; older ones would ignore
+    the [stream] settings and silently receive nothing). Checked once per
+    process, like rist_supported(): AirShow only changes with an OS update."""
+    if not os.access(AIRSHOW, os.X_OK):
+        return False
+    try:
+        version = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Version}", "airshow"], capture_output=True, text=True, timeout=10,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return _parse_version(version) >= AIRSHOW_MIN_VERSION
+
+
+def _parse_version(version: str) -> tuple[int, ...]:
+    """"0.2.0+fiforms2" -> (0, 2, 0); unparseable -> (0,)."""
+    match = re.match(r"^(?:\d+:)?(\d+(?:\.\d+)*)", version.strip())
+    return tuple(int(part) for part in match[1].split(".")) if match else (0,)
+
+
+def use_airshow(config: dict | None = None) -> bool:
+    """Whether AirShow, not the ffmpeg bridge, receives this config's stream:
+    it's the selected engine and is usable here. RIST multicast isn't
+    something AirShow can do (its RIST receiver binds a unicast port), so that
+    mode always uses the bridge."""
+    config = config or read_config()
+    return config["receiver_engine"] == "airshow" and config["mode"] != "rist_multicast" and airshow_usable()
+
+
+def rist_available(config: dict | None = None) -> bool:
+    """RIST support in the engine that would receive it: AirShow links librist
+    itself; the bridge needs an ffmpeg built with it."""
+    return True if use_airshow(config) else rist_supported()
+
+
+def airshow_stream_settings(config: dict | None = None) -> dict | None:
+    """The [stream] keys AirShow should be started with (docs/streams.md in
+    its repo), or None when AirShow isn't the receiver or nothing should
+    listen. The session wrapper copies these into AirShow's settings file, so
+    keys are exactly AirShow's names; it ignores any it doesn't know."""
+    config = config or read_config()
+    if not (use_airshow(config) and effective_enabled(config)):
+        return None
+    mode = config["mode"]
+    if mode == "srt":
+        return {
+            "srtListenPort": SRT_PORT,
+            "srtPassphrase": config["passphrase"],
+            "srtKeyLength": 16,
+            "srtLatency": config["srt_latency_ms"],
+        }
+    if mode == "rist_unicast":
+        target = {"ristListenPort": RIST_PORT, "ristSecret": config["passphrase"]}
+    else:  # rist_caller
+        target = {
+            "ristUrl": f"rist://{config['sender_host']}:{config['sender_port']}",
+            "ristSecret": config["sender_passphrase"],
+        }
+    return {
+        **target,
+        "ristProfile": "main",
+        "ristAesType": config["rist_encryption_bits"],
+        "ristLatency": config["rist_buffer_ms"],
+    }
+
+
+def sync_airshow_stream(path: Path | None = None) -> None:
+    """Keeps AIRSHOW_STREAM_FILE equal to airshow_stream_settings(); rewrites
+    only on a difference so the wrapper's change check stays quiet. Called on
+    every settings write and from the bridge's poll (covers a fresh install,
+    or an AirShow upgrade that makes it usable)."""
+    path = path or AIRSHOW_STREAM_FILE
+    try:
+        settings = airshow_stream_settings()
+        content = json.dumps({"stream": settings or {}}, sort_keys=True)
+        try:
+            if path.read_text() == content:
+                return
+        except OSError:
+            pass
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(content)
+        tmp.chmod(0o640)
+        tmp.replace(path)
+    except OSError as exc:
+        print(f"[srt-sink] can't write {path}: {exc}", flush=True)
 
 
 def listener_input_args(config: dict) -> list[str]:
@@ -337,10 +455,14 @@ def update_settings(changes: dict) -> dict:
     optional; each one given is validated before anything is written, so
     a bad value never half-applies. Raises SrtSinkConfigError."""
     config = read_config()
+    if "receiver_engine" in changes:
+        if changes["receiver_engine"] not in ENGINES:
+            raise SrtSinkConfigError(f"Unknown receiver: {changes['receiver_engine']}")
+        config["receiver_engine"] = changes["receiver_engine"]
     if "mode" in changes:
         if changes["mode"] not in MODES:
             raise SrtSinkConfigError(f"Unknown mode: {changes['mode']}")
-        if changes["mode"] != "srt" and not rist_supported():
+        if changes["mode"] != "srt" and not rist_available({**config, "mode": changes["mode"]}):
             raise SrtSinkConfigError("This device's ffmpeg was built without RIST support.")
         config["mode"] = changes["mode"]
     if "passphrase" in changes:
@@ -413,7 +535,7 @@ def report() -> dict:
         **{key: config[key] for key in SERVER_EDITABLE_FIELDS},
         "enabled": config["local_enabled"],
         "local_enabled": config["local_enabled"],
-        "rist_supported": rist_supported(),
+        "rist_supported": rist_available(config),
         "rist_port": RIST_PORT,
         "srt_port": SRT_PORT,
         "apply_error": config["server_apply_error"],
