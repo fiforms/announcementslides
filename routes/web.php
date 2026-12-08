@@ -270,6 +270,7 @@ Route::middleware(['auth', EnsureAdmin::class])->prefix('admin')->name('admin.')
     Route::get('/playlists', [AdminPromoShowController::class, 'index'])->name('playlists.index');
     Route::get('/playlists/{promo}/upload', [AdminPromoShowController::class, 'upload'])->name('playlists.upload');
     Route::patch('/playlists/{promo}', [AdminPromoShowController::class, 'update'])->name('playlists.update');
+    Route::post('/playlists/{promo}/slides/{slide}/move', [AdminPromoShowController::class, 'moveSlide'])->name('playlists.slides.move');
     Route::delete('/playlists/{promo}/slides/{slide}', [AdminPromoShowController::class, 'detachSlide'])->name('playlists.slides.detach');
     Route::delete('/playlists/{promo}', [AdminPromoShowController::class, 'destroy'])->name('playlists.destroy');
 

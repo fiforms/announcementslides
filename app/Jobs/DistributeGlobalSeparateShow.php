@@ -37,19 +37,29 @@ class DistributeGlobalSeparateShow implements ShouldQueue
             return;
         }
 
-        Entity::query()->orderBy('id')->chunkById(200, function ($entities) use ($template, $slide) {
+        self::fanOut($template, $slide);
+
+        // Every church now has its copy: tell their show managers.
+        SlideAvailabilityNotifications::announcePromo($template, $slide);
+    }
+
+    /**
+     * Give every entity a copy of the playlist (creating it where missing)
+     * holding the slide. Idempotent; shared with the admin "move to playlist".
+     */
+    public static function fanOut(GlobalShowTemplate $template, Slide $slide): void
+    {
+        $sortOrder = $slide->assignFanoutSortOrderIfNeeded();
+
+        Entity::query()->orderBy('id')->chunkById(200, function ($entities) use ($template, $slide, $sortOrder) {
             foreach ($entities as $entity) {
                 $show = Show::firstOrCreate(
                     ['entity_id' => $entity->id, 'global_template_id' => $template->id],
                     ['name' => $template->name, 'is_main' => false, 'auto_delete_when_empty' => true, 'play_mode' => $template->play_mode]
                 );
 
-                $sortOrder = $slide->assignFanoutSortOrderIfNeeded();
                 $show->slides()->syncWithoutDetaching([$slide->id => ['sort_order' => $sortOrder, 'auto_added' => true]]);
             }
         });
-
-        // Every church now has its copy: tell their show managers.
-        SlideAvailabilityNotifications::announcePromo($template, $slide);
     }
 }
