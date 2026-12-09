@@ -10,7 +10,7 @@ reference is `docs/session-hooks.md` in that repo, installed on the device as
 **Status:** tested on a Raspberry Pi 4B and working: AirShow mode, background
 mode, casting, approvals and quit keys. (`0.4.7_0.3.0` is the image version,
 platform_product. The AirShow release itself is whatever `image/debs.lock` pins,
-currently `v0.2.0+fiforms3`.) AirShow was also tested earlier on a separate
+currently `v0.2.0+fiforms4`.) AirShow was also tested earlier on a separate
 throwaway Pi image: see *What the handoff tested* below. *To verify on hardware*
 is the checklist to rerun after changes to the units, wrapper or AirShow
 version.
@@ -150,7 +150,7 @@ enough; `srt_sink.airshow_usable()` checks the `dpkg` version):
 | Modes | SRT listener, RIST unicast listener, RIST unicast caller, RIST multicast | all four |
 | Debug overlay | no (AirShow has its own HUD) | yes |
 
-RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms3 qualifies; `ristMulticastGroup`;
+RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms4 qualifies; `ristMulticastGroup`;
 `srt_sink.airshow_multicast_usable()` looks for the setting's name in the
 binary, since the version number alone doesn't separate fiforms1 from
 fiforms2). On an older AirShow that mode uses the browser player. It stays
@@ -162,6 +162,13 @@ still uses the browser player: that connection is created while the kiosk page
 is running, and AirShow only reads its settings at start. With AirShow selected,
 the bridge therefore only handles those pushes and never binds the configured
 port.
+
+**Hardware decode.** AirShow's V4L2 H.264 decode is opt-in
+(`AIRSHOW_V4L2_DECODE=1`). The session wrapper sets it whenever the device has
+the Pi's `bcm2835-codec-decode` node (Pi 4 and older; a Pi 5 has no H.264
+decoder), unless the environment already sets it. fiforms4 renders the decoder's
+I420 on the GPU, so a Pi 4B receives 1080p30 at 10 Mbps for roughly 55-80% of one
+core (software decode was about 290%). Measured on hardware with all four modes.
 
 **How the settings reach AirShow.** AirShow has no flags for streams, only the
 `[stream]` section of its settings file. `backend/srt_sink.py` derives the keys

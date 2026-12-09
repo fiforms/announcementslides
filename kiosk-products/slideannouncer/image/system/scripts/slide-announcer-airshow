@@ -218,7 +218,21 @@ def airshow_env(base: dict | None = None) -> dict:
     env = dict(os.environ if base is None else base)
     env["XDG_CONFIG_HOME"] = str(CONFIG_HOME)
     env.pop("NOTIFY_SOCKET", None)
+    if has_v4l2_h264_decoder():
+        # AirShow's V4L2 H.264 decode is opt-in (a Pi 4 does 1080p30 streams
+        # at ~115% CPU instead of ~290% in software); an explicit setting wins.
+        env.setdefault("AIRSHOW_V4L2_DECODE", "1")
     return env
+
+
+def has_v4l2_h264_decoder() -> bool:
+    """True on a Raspberry Pi with the bcm2835-codec stateful decoder (Pi 4 and
+    older; a Pi 5 has no H.264 hardware decoder)."""
+    try:
+        return any("bcm2835-codec-decode" in p.read_text()
+                   for p in Path("/sys/class/video4linux").glob("video*/name"))
+    except OSError:
+        return False
 
 
 def ensure_config_home() -> None:
