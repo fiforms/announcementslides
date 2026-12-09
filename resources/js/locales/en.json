@@ -254,6 +254,17 @@
         "btn_uploading": "Uploading… {pct}%"
     },
     "admin_entities": {
+        "devices_title": "Slide Announcer devices",
+        "no_devices": "No devices are paired to this entity.",
+        "gen_code": "Generate pairing code",
+        "code_label": "Pairing code:",
+        "code_hint": "Expires {time}. Enter it on the device's pairing screen.",
+        "code_failed": "Could not generate a code.",
+        "dev_online": "Online",
+        "dev_offline": "Offline",
+        "dev_last_seen": "Last seen",
+        "dev_never": "Never",
+        "dev_open": "Open",
         "page_title": "Entities",
         "col_entity": "Entity",
         "col_type": "Type",

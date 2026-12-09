@@ -47,6 +47,21 @@ class SlideAnnouncerPairingCode extends Model
         return $query->where('expires_at', '>', now());
     }
 
+    /** Mint a fresh unused 6-digit code for $entity, valid for the configured TTL. */
+    public static function issue(Entity $entity, User $creator): self
+    {
+        do {
+            $code = (string) random_int(100000, 999999);
+        } while (static::where('code', $code)->unused()->unexpired()->exists());
+
+        return static::create([
+            'code' => $code,
+            'entity_id' => $entity->id,
+            'created_by' => $creator->id,
+            'expires_at' => now()->addMinutes(config('slide_announcer.pairing_code_ttl_minutes')),
+        ]);
+    }
+
     public function isUsable(): bool
     {
         return $this->used_at === null && $this->expires_at->isFuture();

@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Entity;
 use App\Models\Slide;
+use App\Models\SlideAnnouncer;
+use App\Models\SlideAnnouncerPairingCode;
+use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -73,7 +76,35 @@ class EntityConsoleController extends Controller
             'created_at'         => $entity->created_at?->toIso8601String(),
             'slides_count'       => $entity->slides()->count(),
             'users'              => $users,
+            'devices'            => $entity->slideAnnouncers()
+                ->whereNull('revoked_at')
+                ->orderBy('name')
+                ->get()
+                ->map(fn (SlideAnnouncer $d) => [
+                    'id'           => $d->id,
+                    'name'         => $d->name,
+                    'app_version'  => $d->app_version,
+                    'last_seen_at' => $d->last_seen_at?->toIso8601String(),
+                    'online'       => $d->isOnline(),
+                ]),
+            'pairing_code'       => $this->activeCode($entity),
         ]);
+    }
+
+    /** Site-admin shortcut: mint a pairing code for any entity, without membership in it. */
+    public function storePairingCode(Request $request, Entity $entity): JsonResponse
+    {
+        SlideAnnouncerPairingCode::issue($entity, $request->user());
+
+        return response()->json($this->activeCode($entity));
+    }
+
+    private function activeCode(Entity $entity): ?array
+    {
+        $code = SlideAnnouncerPairingCode::where('entity_id', $entity->id)
+            ->unused()->unexpired()->latest()->first();
+
+        return $code ? ['code' => $code->code, 'expires_at' => $code->expires_at->toIso8601String()] : null;
     }
 
     public function slides(Entity $entity): Response

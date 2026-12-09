@@ -279,6 +279,7 @@ Route::middleware(['auth', EnsureAdmin::class])->prefix('admin')->name('admin.')
     Route::get('/entities', [EntityConsoleController::class, 'index'])->name('entities.index');
     Route::get('/entities/{entity}/slides', [EntityConsoleController::class, 'slides'])->name('entities.slides');
     Route::get('/entities/{entity}', [EntityConsoleController::class, 'show'])->name('entities.show');
+    Route::post('/entities/{entity}/pairing-codes', [EntityConsoleController::class, 'storePairingCode'])->name('entities.pairing-codes.store');
 
     // ── Directory import (churches + pastors from files) ───────────────────
     Route::get('/directory-import', [DirectoryImportController::class, 'index'])->name('directory-import.index');

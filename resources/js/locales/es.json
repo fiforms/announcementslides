@@ -254,6 +254,17 @@
         "btn_uploading": "Subiendo… {pct}%"
     },
     "admin_entities": {
+        "devices_title": "Dispositivos Slide Announcer",
+        "no_devices": "Ningún dispositivo está vinculado a esta entidad.",
+        "gen_code": "Generar código de vinculación",
+        "code_label": "Código de vinculación:",
+        "code_hint": "Vence a las {time}. Ingréselo en la pantalla de vinculación del dispositivo.",
+        "code_failed": "No se pudo generar el código.",
+        "dev_online": "En línea",
+        "dev_offline": "Sin conexión",
+        "dev_last_seen": "Visto por última vez",
+        "dev_never": "Nunca",
+        "dev_open": "Abrir",
         "page_title": "Entidades",
         "col_entity": "Entidad",
         "col_type": "Tipo",

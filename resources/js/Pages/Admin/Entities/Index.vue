@@ -43,6 +43,23 @@ async function openDetails(entity) {
     }
 }
 
+const generating = ref(false);
+const codeFailed = ref(false);
+
+async function generateCode() {
+    if (!detail.value || generating.value) return;
+    generating.value = true;
+    codeFailed.value = false;
+    try {
+        const res = await window.axios.post(route('admin.entities.pairing-codes.store', detail.value.id));
+        detail.value.pairing_code = res.data;
+    } catch {
+        codeFailed.value = true;
+    } finally {
+        generating.value = false;
+    }
+}
+
 function close() {
     open.value = false;
 }
@@ -197,6 +214,41 @@ const safeWebsite = computed(() => {
                             </tbody>
                         </table>
                     </div>
+
+                    <div class="mt-6 flex items-center justify-between gap-3">
+                        <h3 class="text-sm font-semibold text-gray-900">{{ $t('admin_entities.devices_title') }} ({{ detail.devices.length }})</h3>
+                        <button type="button" @click="generateCode" :disabled="generating"
+                            class="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
+                            {{ $t('admin_entities.gen_code') }}
+                        </button>
+                    </div>
+                    <div v-if="detail.pairing_code" class="mt-2 rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-800">
+                        {{ $t('admin_entities.code_label') }}
+                        <span class="font-mono text-lg font-bold tracking-widest">{{ detail.pairing_code.code }}</span>
+                        {{ $t('admin_entities.code_hint', { time: new Date(detail.pairing_code.expires_at).toLocaleTimeString() }) }}
+                    </div>
+                    <p v-if="codeFailed" class="mt-2 text-sm text-red-600">{{ $t('admin_entities.code_failed') }}</p>
+                    <p v-if="!detail.devices.length" class="mt-2 text-sm text-gray-400">{{ $t('admin_entities.no_devices') }}</p>
+                    <ul v-else class="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+                        <li v-for="d in detail.devices" :key="d.id" class="flex items-center justify-between gap-3 px-3 py-2">
+                            <div>
+                                <div class="font-medium text-gray-900">{{ d.name }}</div>
+                                <div class="text-xs text-gray-500">
+                                    {{ $t('admin_entities.dev_last_seen') }}:
+                                    {{ d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : $t('admin_entities.dev_never') }}
+                                    <template v-if="d.app_version"> · v{{ d.app_version }}</template>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                                    :class="d.online ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'">
+                                    {{ d.online ? $t('admin_entities.dev_online') : $t('admin_entities.dev_offline') }}
+                                </span>
+                                <Link :href="route('slide-announcers.show', { slideAnnouncer: d.id, entity_id: detail.id })"
+                                    class="text-xs text-indigo-600 hover:underline">{{ $t('admin_entities.dev_open') }}</Link>
+                            </div>
+                        </li>
+                    </ul>
                 </template>
             </div>
         </Modal>

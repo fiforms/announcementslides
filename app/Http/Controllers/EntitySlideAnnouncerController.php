@@ -158,12 +158,7 @@ class EntitySlideAnnouncerController extends Controller
     {
         $entityId = $this->authorizedEntityId($request);
 
-        SlideAnnouncerPairingCode::create([
-            'code' => $this->generateUnusedCode(),
-            'entity_id' => $entityId,
-            'created_by' => $request->user()->id,
-            'expires_at' => now()->addMinutes(config('slide_announcer.pairing_code_ttl_minutes')),
-        ]);
+        SlideAnnouncerPairingCode::issue(Entity::findOrFail($entityId), $request->user());
 
         return back();
     }
@@ -213,15 +208,6 @@ class EntitySlideAnnouncerController extends Controller
         $slideAnnouncer->update(['revoked_at' => now()]);
 
         return back()->with('success', 'Device unpaired.');
-    }
-
-    private function generateUnusedCode(): string
-    {
-        do {
-            $code = (string) random_int(100000, 999999);
-        } while (SlideAnnouncerPairingCode::where('code', $code)->unused()->unexpired()->exists());
-
-        return $code;
     }
 
     private function deviceResource(SlideAnnouncer $device): array
