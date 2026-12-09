@@ -20,6 +20,8 @@ const receiverEngine = ref('airshow')
 const airshowAvailable = ref(false)
 const engineInUse = ref('legacy')
 const passphrase = ref('')
+// SRT mode only: false = no password (AirShow mode only, see srt_sink.srt_open()).
+const passphraseRequired = ref(true)
 const connectUrl = ref(null)
 const debugOverlay = ref(false)
 const srtLatencyMs = ref(120)
@@ -44,6 +46,7 @@ const onWifi = ref(false)
 const isRist = computed(() => mode.value !== 'srt')
 const isMulticast = computed(() => mode.value === 'rist_multicast')
 const isCaller = computed(() => mode.value === 'rist_caller')
+const isOpenSrt = computed(() => mode.value === 'srt' && !passphraseRequired.value)
 
 const modeOptions = computed(() => [
   { value: 'srt', label: t('settings.srtSink.modeSrt') },
@@ -104,6 +107,7 @@ function applyStatus(data) {
   engineInUse.value = data.engine_in_use
   ristSupported.value = data.rist_supported
   passphrase.value = data.passphrase
+  passphraseRequired.value = data.passphrase_required
   connectUrl.value = data.connect_url
   debugOverlay.value = data.debug_overlay
   srtLatencyMs.value = data.srt_latency_ms
@@ -178,6 +182,10 @@ async function setEngine(value) {
   savingEngine.value = true
   await saveSettings({ receiver_engine: value })
   savingEngine.value = false
+}
+
+async function setPassphraseRequired(value) {
+  await saveSettings({ passphrase_required: value })
 }
 
 async function setEncryption(value) {
@@ -333,7 +341,15 @@ onMounted(() => {
 
           <!-- SRT / RIST Unicast: this device listens; the passphrase is
                generated but editable. -->
-          <template v-if="!isMulticast && !isCaller">
+          <template v-if="mode === 'srt'">
+            <span class="label">{{ t('settings.srtSink.requirePassphrase') }}</span>
+            <div class="row">
+              <ToggleSwitch :model-value="passphraseRequired" @update:model-value="setPassphraseRequired" />
+            </div>
+            <p v-if="isOpenSrt" class="hint mode-hint">{{ t('settings.srtSink.noPassphraseHint') }}</p>
+            <p v-if="isOpenSrt && engineInUse === 'legacy'" class="pill warn mode-hint">{{ t('settings.srtSink.noPassphraseLegacy') }}</p>
+          </template>
+          <template v-if="!isMulticast && !isCaller && !isOpenSrt">
             <span class="label">{{ t('settings.srtSink.passphrase') }}</span>
             <form v-if="editingPassphrase" class="row" @submit.prevent="savePassphrase">
               <input ref="passphraseInput" v-model="passphraseDraft" type="text" class="grow" autocomplete="off">

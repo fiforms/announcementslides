@@ -227,6 +227,17 @@ def test_script_reads_only_known_well_typed_stream_keys(tmp_path):
     }
 
 
+def test_script_attended_only_stream_is_for_airshow_mode_only(tmp_path):
+    import json
+    script = _load_script()
+    path = tmp_path / "airshow-stream.json"
+    path.write_text(json.dumps({"stream": {"srtListenPort": 7002}, "attended_only": True}))
+    assert script.read_stream_settings(path) == {}  # background AirShow never listens
+    assert script.read_stream_settings(path, attended=True) == {"srtListenPort": 7002}
+    path.write_text(json.dumps({"stream": {"srtListenPort": 7002}, "attended_only": False}))
+    assert script.read_stream_settings(path) == {"srtListenPort": 7002}
+
+
 def test_script_stream_section_quotes_strings():
     script = _load_script()
     text = script.stream_section({"srtListenPort": 7002, "srtPassphrase": 'a,b"c\\d'})

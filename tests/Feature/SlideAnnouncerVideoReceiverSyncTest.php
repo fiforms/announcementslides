@@ -231,6 +231,26 @@ class SlideAnnouncerVideoReceiverSyncTest extends TestCase
         $this->assertFalse($device->fresh()->srt_sink_config['enabled']);
     }
 
+    public function test_srt_password_can_be_switched_off_and_is_pushed_down(): void
+    {
+        $device = $this->makeDevice();
+        $this->heartbeat($device, $this->report())->assertOk();
+
+        // A device that never reported the flag requires a password, so
+        // re-sending "required" is not a change.
+        $this->webEdit($device, ['mode' => 'srt', 'passphrase_required' => true, 'passphrase' => 'DevicePass01'])->assertSessionHasNoErrors();
+        $this->assertSame(0, $device->fresh()->srt_sink_config_revision);
+
+        $this->webEdit($device, ['mode' => 'srt', 'passphrase_required' => false, 'passphrase' => null])->assertSessionHasNoErrors();
+        $this->heartbeat($device, $this->report())
+            ->assertJsonPath('srt_sink_config.revision', 1)
+            ->assertJsonPath('srt_sink_config.passphrase_required', false);
+
+        // The device applies it and reports the flag back.
+        $this->heartbeat($device, $this->report(['revision' => 1, 'passphrase_required' => false]))->assertOk();
+        $this->assertFalse($device->fresh()->srt_sink_config['passphrase_required']);
+    }
+
     public function test_buffer_edits_sync_both_ways_and_are_validated(): void
     {
         $device = $this->makeDevice();

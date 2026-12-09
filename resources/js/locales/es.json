@@ -805,6 +805,8 @@
         "must_match_sender": "Debe coincidir con el del emisor.",
         "passphrase": "Contraseña",
         "generate": "Generar",
+        "passphrase_required": "Exigir frase de contraseña",
+        "no_passphrase_help": "Sin frase de contraseña: cualquiera en la red puede enviar. La transmisión no está cifrada y el dispositivo solo la recibe mientras la duplicación de pantalla está abierta (Menú → Duplicar pantalla), nunca en segundo plano. No la recibe el reproductor del navegador heredado.",
         "passphrase_help": "De 10 a 79 caracteres, sin espacios. Compartida por SRT y RIST Unicast.",
         "mode_rist_unicast": "RIST Unicast Receptor",
         "mode_rist_caller": "RIST Unicast Llamador",

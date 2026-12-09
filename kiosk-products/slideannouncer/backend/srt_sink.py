@@ -181,8 +181,13 @@ DEFAULT_RIST_ENCRYPTION_BITS = 128
 # `enabled` is the receiver's on/off — it syncs the same way but maps to this
 # device's `local_enabled`, so it isn't in the tuple below (see report(),
 # apply_server_config()).
+#
+# `passphrase_required` (SRT mode only) false means "no password": AirShow listens
+# for SRT only while Screen Mirroring is open on screen (AirShow mode), and the
+# legacy browser player never receives it (see srt_open()). The stored passphrase
+# is kept, so turning the requirement back on restores it.
 SERVER_EDITABLE_FIELDS = (
-    "mode", "passphrase", "multicast_group", "multicast_port", "multicast_passphrase", "rist_encryption_bits",
+    "mode", "passphrase", "passphrase_required", "multicast_group", "multicast_port", "multicast_passphrase", "rist_encryption_bits",
     "sender_host", "sender_port", "sender_passphrase", "srt_latency_ms", "rist_buffer_ms",
 )
 
@@ -217,6 +222,7 @@ def read_config() -> dict:
         "mode": mode if mode in MODES else DEFAULT_MODE,
         "receiver_engine": data.get("receiver_engine") if data.get("receiver_engine") in ENGINES else DEFAULT_ENGINE,
         "passphrase": data.get("passphrase", ""),
+        "passphrase_required": data.get("passphrase_required", True) is not False,
         "debug_overlay": bool(data.get("debug_overlay", False)),
         "srt_latency_ms": _clamp_latency_ms(data.get("srt_latency_ms", DEFAULT_SRT_LATENCY_MS)),
         "rist_buffer_ms": _clamp(data.get("rist_buffer_ms"), MIN_RIST_BUFFER_MS, MAX_RIST_BUFFER_MS, DEFAULT_RIST_BUFFER_MS),
@@ -248,6 +254,13 @@ def _clamp_latency_ms(value) -> int:
     return max(MIN_SRT_LATENCY_MS, min(MAX_SRT_LATENCY_MS, value))
 
 
+def srt_open(config: dict) -> bool:
+    """SRT mode with no password: the sender is unauthenticated and unencrypted,
+    so it's only received by AirShow, and only while AirShow mode (Screen
+    Mirroring) is on screen. The legacy player has no way to approve a sender."""
+    return config["mode"] == "srt" and not config["passphrase_required"]
+
+
 def effective_enabled(config: dict | None = None) -> bool:
     """What srt_stream_bridge.py actually acts on — both the local toggle
     and the server's force-disable switch have to allow it, and the
@@ -263,6 +276,8 @@ def effective_enabled(config: dict | None = None) -> bool:
         return bool(config["sender_host"] and config["sender_passphrase"]) and rist_available(config)
     if config["mode"] == "rist_unicast":
         return bool(config["passphrase"]) and rist_available(config)
+    if srt_open(config):
+        return use_airshow(config)
     return bool(config["passphrase"])
 
 
@@ -348,12 +363,14 @@ def airshow_stream_settings(config: dict | None = None) -> dict | None:
         return None
     mode = config["mode"]
     if mode == "srt":
-        return {
+        settings = {
             "srtListenPort": SRT_PORT,
-            "srtPassphrase": config["passphrase"],
             "srtKeyLength": 16,
             "srtLatency": config["srt_latency_ms"],
         }
+        if config["passphrase_required"]:
+            settings["srtPassphrase"] = config["passphrase"]
+        return settings
     if mode == "rist_unicast":
         target = {"ristListenPort": RIST_PORT, "ristSecret": config["passphrase"]}
     elif mode == "rist_multicast":
@@ -378,6 +395,17 @@ def airshow_stream_settings(config: dict | None = None) -> dict | None:
         "ristAesType": config["rist_encryption_bits"],
         "ristLatency": config["rist_buffer_ms"],
     }
+
+
+def airshow_stream_attended_only(config: dict | None = None) -> bool:
+    """Whether the [stream] keys are for AirShow mode only (Screen Mirroring on
+    screen), never the background AirShow: a password-less SRT listener. A
+    Revelation push has its own credentials and is never attended-only."""
+    config = config or read_config()
+    push = read_rist_push()
+    if push and push_via_airshow(push, config):
+        return False
+    return srt_open(config) and airshow_stream_settings(config) is not None
 
 
 def push_via_airshow(push: dict, config: dict | None = None) -> bool:
@@ -414,7 +442,10 @@ def sync_airshow_stream(path: Path | None = None) -> None:
     path = path or AIRSHOW_STREAM_FILE
     try:
         settings = airshow_stream_settings()
-        content = json.dumps({"stream": settings or {}}, sort_keys=True)
+        content = json.dumps(
+            {"stream": settings or {}, "attended_only": bool(settings) and airshow_stream_attended_only()},
+            sort_keys=True,
+        )
         try:
             if path.read_text() == content:
                 return
@@ -528,6 +559,8 @@ def update_settings(changes: dict) -> dict:
         config["mode"] = changes["mode"]
     if "passphrase" in changes:
         config["passphrase"] = _validate_passphrase(changes["passphrase"])
+    if "passphrase_required" in changes:
+        config["passphrase_required"] = bool(changes["passphrase_required"])
     if "multicast_passphrase" in changes:
         config["multicast_passphrase"] = _validate_passphrase(changes["multicast_passphrase"])
     if "multicast_group" in changes:
@@ -708,6 +741,8 @@ def sender_url(hostname: str, config: dict) -> str | None:
     it's the group the sender transmits to, not this device's address."""
     mode = config["mode"]
     if mode == "srt":
+        if not config["passphrase_required"]:
+            return connect_url(hostname, "", config["srt_latency_ms"])
         return connect_url(hostname, config["passphrase"], config["srt_latency_ms"]) if config["passphrase"] else None
     if mode == "rist_caller":
         # The sender is the listener here; there's nothing to paste into it.
@@ -733,11 +768,10 @@ def connect_url(hostname: str, passphrase: str, latency_ms: int) -> str:
     configured value (read_config()["srt_latency_ms"]) — SRT negotiates
     the higher of the two peers' values anyway, but there's no reason
     for the sender's pasted URL to disagree with what this device itself
-    is actually using."""
-    return (
-        f"srt://{hostname}.local:{SRT_PORT}"
-        f"?mode=caller&latency={latency_ms * 1000}&passphrase={quote(passphrase)}"
-    )
+    is actually using. An empty `passphrase` (no-password SRT) leaves the
+    option out."""
+    url = f"srt://{hostname}.local:{SRT_PORT}?mode=caller&latency={latency_ms * 1000}"
+    return f"{url}&passphrase={quote(passphrase)}" if passphrase else url
 
 
 def set_server_allows(allows: bool) -> None:

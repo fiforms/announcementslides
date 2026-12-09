@@ -805,6 +805,8 @@
         "must_match_sender": "Must match the sender's.",
         "passphrase": "Passphrase",
         "generate": "Generate",
+        "passphrase_required": "Require a passphrase",
+        "no_passphrase_help": "No passphrase: anyone on the network can send. The stream is unencrypted, and the device receives it only while Screen Mirroring is open on its screen (Menu → Screen Mirroring), never in the background. Not received by the legacy browser player.",
         "passphrase_help": "10–79 characters, no spaces. Shared by SRT and RIST Unicast.",
         "mode_rist_unicast": "RIST Unicast Listener",
         "mode_rist_caller": "RIST Unicast Caller",
