@@ -97,6 +97,10 @@ STOP_TIMEOUT_SECONDS = 8.0  # AirShow restores wpa_supplicant's P2P settings on 
 WANT_POLL_SECONDS = 1.0  # how often the settings files are re-read while supervising
 
 
+# Must match backend/airshow.py PROTOCOLS: AirShow's --disable names.
+PROTOCOLS = ("airplay", "cast", "miracast", "wifi-direct-sources", "dlna", "airshow")
+
+
 def log(message: str) -> None:
     print(f"slide-announcer-airshow: {message}", flush=True)
 
@@ -108,7 +112,13 @@ def read_settings(path: Path | None = None) -> dict:
         data = {}
     if not isinstance(data, dict):
         data = {}
-    return {"enabled": data.get("enabled") is True, "background": data.get("background") is True}
+    disabled = data.get("disabled_protocols")
+    disabled = disabled if isinstance(disabled, list) else []
+    return {
+        "enabled": data.get("enabled") is True,
+        "background": data.get("background") is True,
+        "disabled_protocols": [p for p in PROTOCOLS if p in disabled],
+    }
 
 
 def background_active(settings: dict) -> bool:
@@ -191,15 +201,24 @@ def apply_stream_settings(stream: dict, conf: Path | None = None) -> None:
     tmp.replace(conf)
 
 
-def wanted(settings: dict | None = None, stream: dict | None = None) -> tuple[bool, tuple]:
-    """(mirroring, stream items): what AirShow is wanted for right now. The
-    second is a tuple so it can be compared and kept."""
+def wanted(settings: dict | None = None, stream: dict | None = None) -> tuple[bool, tuple, tuple]:
+    """(mirroring, stream items, disabled protocols): what AirShow is wanted
+    for right now. The tuples are so it can be compared and kept. Mirroring
+    with every protocol off is no mirroring."""
     settings = read_settings() if settings is None else settings
     stream = read_stream_settings() if stream is None else stream
-    return background_active(settings), tuple(sorted(stream.items()))
+    disabled = tuple(settings["disabled_protocols"])
+    mirroring = background_active(settings) and len(disabled) < len(PROTOCOLS)
+    # A stream-only AirShow runs --policy closed, so the list is moot there:
+    # don't restart it over a change to it.
+    return mirroring, tuple(sorted(stream.items())), disabled if mirroring else ()
 
 
-def airshow_wanted(want: tuple[bool, tuple]) -> bool:
+def disable_args(disabled) -> list[str]:
+    return ["--disable", ",".join(disabled)] if disabled else []
+
+
+def airshow_wanted(want: tuple) -> bool:
     return want[0] or bool(want[1])
 
 
@@ -289,7 +308,8 @@ def attended() -> int:
         apply_stream_settings(read_stream_settings())
     except OSError as exc:
         log(f"can't update the stream settings ({exc})")
-    argv = [AIRSHOW, "--approval", "prompt", "--quit-keys", QUIT_KEYS]
+    argv = [AIRSHOW, "--approval", "prompt", "--quit-keys", QUIT_KEYS,
+            *disable_args(read_settings()["disabled_protocols"])]
     log("AirShow mode: " + " ".join(argv))
     os.execve(AIRSHOW, argv, airshow_env())
     return 1  # not reached
@@ -297,13 +317,15 @@ def attended() -> int:
 
 # --- Background mode --------------------------------------------------------
 
-def background_argv(self_path: str, mirroring: bool = True) -> list[str]:
+def background_argv(self_path: str, mirroring: bool = True, disabled=()) -> list[str]:
     hook = f"{self_path} hook"
     argv = [AIRSHOW, "--approval", "known-only", "--on-session-start", hook, "--on-session-end", hook]
     if not mirroring:
         # Streams only: no mirroring protocol is advertised or listening, and
         # no Wi-Fi Direct beacon takes the radio off channel.
         argv += ["--policy", "closed"]
+    else:
+        argv += disable_args(disabled)
     return argv
 
 
@@ -322,12 +344,12 @@ def wait_ready(proc: subprocess.Popen, sock: socket.socket, timeout: float) -> b
     return False
 
 
-def start_airshow(self_path: str, want: tuple[bool, tuple]) -> subprocess.Popen | None:
+def start_airshow(self_path: str, want: tuple) -> subprocess.Popen | None:
     if not os.access(AIRSHOW, os.X_OK):
         log(f"{AIRSHOW} is not installed; AirShow is off")
         return None
     ensure_config_home()
-    mirroring, stream = want
+    mirroring, stream, disabled = want
     try:
         apply_stream_settings(dict(stream))
     except OSError as exc:
@@ -339,7 +361,7 @@ def start_airshow(self_path: str, want: tuple[bool, tuple]) -> subprocess.Popen 
         sock.bind(str(sock_path))
         env = airshow_env()
         env["NOTIFY_SOCKET"] = str(sock_path)
-        argv = background_argv(self_path, mirroring)
+        argv = background_argv(self_path, mirroring, disabled)
         log(("background mirroring" if mirroring else "stream receiver only") + ": " + " ".join(argv))
         proc = subprocess.Popen(argv, env=env)
         if wait_ready(proc, sock, READY_TIMEOUT_SECONDS):

@@ -19,6 +19,7 @@
         "videoReceiver": "LAN Video Receiver",
         "revelationPeering": "Revelation Peering",
         "screenMirroring": "Screen Mirroring",
+        "screenMirroringAdvanced": "Advanced Options",
         "features": "Features"
     },
     "settings": {
@@ -112,6 +113,25 @@
             "paused": "Paused: {reason}.",
             "pausedFor_video_stream": "a LAN video stream is playing",
             "pausedFor_revelation": "a Revelation presentation is open"
+        },
+        "airshowAdvanced": {
+            "title": "Screen Mirroring: Advanced Options",
+            "protocolsTitle": "Protocols",
+            "protocolsHint": "Choose which kinds of senders can connect. Turn off the ones you don't use to shorten the list senders see and reduce what this device exposes on your network. Applies to Always On mode and to Open Screen Mirroring.",
+            "applied": "Changes apply the next time Screen Mirroring starts. In Always On mode they apply as soon as no one is casting.",
+            "allOff": "Every protocol is off, so nothing can mirror to this device.",
+            "airplay": "AirPlay",
+            "airplayHint": "iPhone, iPad and Mac.",
+            "cast": "Google Cast",
+            "castHint": "Chrome's Cast button and Android apps.",
+            "miracast": "Miracast",
+            "miracastHint": "Windows (Win+K and Connect). Turning this off also turns off Android Wi-Fi Direct and the Win+K beacon.",
+            "wifiDirectSources": "Android Wi-Fi Direct",
+            "wifiDirectSourcesHint": "Android phones (Smart View and similar) that connect directly to this device with no network. Anyone in radio range can try to pair, and it can briefly pull the Wi-Fi radio off your network's channel; turn it off to keep Windows only. In Always On mode, unknown phones are ignored.",
+            "dlna": "DLNA",
+            "dlnaHint": "Media pushed from DLNA apps and smart TV controllers.",
+            "airshow": "AirShow",
+            "airshowHint": "AirShow's own sender protocol."
         },
         "features": {
             "title": "Optional Features",

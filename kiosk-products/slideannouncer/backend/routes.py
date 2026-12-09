@@ -314,6 +314,19 @@ async def airshow_set_enabled(body: AirShowEnabledRequest):
     return await airshow.status()
 
 
+class AirShowProtocolsRequest(BaseModel):
+    disabled: list[str]
+
+
+@router.post("/api/local/airshow/protocols")
+async def airshow_set_protocols(body: AirShowProtocolsRequest):
+    try:
+        await airshow.set_disabled_protocols(body.disabled)
+    except airshow.AirShowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await airshow.status()
+
+
 class AirShowBackgroundRequest(BaseModel):
     enabled: bool
 

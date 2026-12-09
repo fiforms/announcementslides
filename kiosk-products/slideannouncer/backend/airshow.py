@@ -3,8 +3,8 @@
 The device side lives in image/system/: slide-announcer-airshow.service (AirShow
 mode, attended) and the slide-announcer-airshow script, which also runs the
 kiosk session (background mode). This module only:
-  - stores the feature switch (Settings > Features) and the background-mode
-    switch, restarting the kiosk when background mirroring turns on or off,
+  - stores the feature switch (Settings > Features), the background-mode
+    switch and the per-protocol off list (Advanced Options), restarting the kiosk when background mirroring turns on or off,
   - starts AirShow mode (the unit's Conflicts= stops the slideshow),
   - keeps HOLD_FILE up to date: background mirroring pauses while an SRT/RIST
     stream or a Revelation presentation is on screen,
@@ -52,8 +52,21 @@ def installed() -> bool:
     return os.access(AIRSHOW, os.X_OK)
 
 
+# AirShow's --enable/--disable names (Settings > Screen Mirroring > Advanced
+# Options). Disabling miracast also drops wifi-direct-sources, which needs it
+# (and the Win+K beacon). wifi-direct-sources is accepting Android's Wi-Fi
+# Direct connections: off keeps Windows discovery. Needs AirShow 0.2.0+fiforms5.
+PROTOCOLS = ("airplay", "cast", "miracast", "wifi-direct-sources", "dlna", "airshow")
+
+
 def _clean(data: dict) -> dict:
-    return {"enabled": data.get("enabled") is True, "background": data.get("background") is True}
+    disabled = data.get("disabled_protocols")
+    disabled = disabled if isinstance(disabled, list) else []
+    return {
+        "enabled": data.get("enabled") is True,
+        "background": data.get("background") is True,
+        "disabled_protocols": [p for p in PROTOCOLS if p in disabled],
+    }
 
 
 def read_settings(path: Path | None = None) -> dict:
@@ -168,6 +181,15 @@ async def set_enabled(enabled: bool) -> dict:
 
 async def set_background(enabled: bool) -> dict:
     return await _update(background=enabled)
+
+
+async def set_disabled_protocols(disabled: list[str]) -> dict:
+    """Saved only: AirShow mode reads it when it starts, and the background
+    session wrapper notices the change and restarts AirShow itself."""
+    unknown = [p for p in disabled if p not in PROTOCOLS]
+    if unknown:
+        raise AirShowError(f"unknown protocol: {', '.join(unknown)}")
+    return await _update(disabled_protocols=disabled)
 
 
 def read_hold(path: Path | None = None) -> list[str]:

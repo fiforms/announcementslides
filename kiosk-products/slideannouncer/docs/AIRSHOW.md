@@ -10,7 +10,7 @@ reference is `docs/session-hooks.md` in that repo, installed on the device as
 **Status:** tested on a Raspberry Pi 4B and working: AirShow mode, background
 mode, casting, approvals and quit keys. (`0.4.7_0.3.0` is the image version,
 platform_product. The AirShow release itself is whatever `image/debs.lock` pins,
-currently `v0.2.0+fiforms4`.) AirShow was also tested earlier on a separate
+currently `v0.2.0+fiforms5`.) AirShow was also tested earlier on a separate
 throwaway Pi image: see *What the handoff tested* below. *To verify on hardware*
 is the checklist to rerun after changes to the units, wrapper or AirShow
 version.
@@ -150,7 +150,7 @@ enough; `srt_sink.airshow_usable()` checks the `dpkg` version):
 | Modes | SRT listener, RIST unicast listener, RIST unicast caller, RIST multicast | all four |
 | Debug overlay | no (AirShow has its own HUD) | yes |
 
-RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms4 qualifies; `ristMulticastGroup`;
+RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms5 qualifies; `ristMulticastGroup`;
 `srt_sink.airshow_multicast_usable()` looks for the setting's name in the
 binary, since the version number alone doesn't separate fiforms1 from
 fiforms2). On an older AirShow that mode uses the browser player. It stays
@@ -177,7 +177,7 @@ reloads when the stream ends.
 **Hardware decode.** AirShow's V4L2 H.264 decode is opt-in
 (`AIRSHOW_V4L2_DECODE=1`). The session wrapper sets it whenever the device has
 the Pi's `bcm2835-codec-decode` node (Pi 4 and older; a Pi 5 has no H.264
-decoder), unless the environment already sets it. fiforms4 renders the decoder's
+decoder), unless the environment already sets it. fiforms4 and later render the decoder's
 I420 on the GPU, so a Pi 4B receives 1080p30 at 10 Mbps for roughly 55-80% of one
 core (software decode was about 290%). Measured on hardware with all four modes.
 
@@ -190,6 +190,20 @@ UI, and on the bridge's poll. The session wrapper reads that file once a
 second, and when what's wanted changes it writes the `[stream]` section into
 `/data/airshow/AirShow/AirShow.conf` and restarts AirShow, and Chromium above
 it, but only when no one is casting. Nothing else in that file is touched.
+
+**Protocols (Settings > Screen Mirroring > Advanced Options).** AirPlay, Google
+Cast, Miracast, DLNA and AirShow's own protocol can each be switched off. The
+off list is `disabled_protocols` in `/data/status/airshow.json`; the session
+wrapper passes it as `--disable a,b` (policy stays `open`) in AirShow mode and in
+background mirroring, and a change restarts background AirShow once no one is
+casting. `wifi-direct-sources` (needs fiforms5) turns off only Android's Wi-Fi
+Direct connections: the Win+K beacon and Windows (MS-MICE) stay, and in
+`known-only` background mode AirShow also ignores Wi-Fi Direct requests from
+phones that aren't remembered, before any group (and radio channel change)
+forms. Turning Miracast off drops the beacon and Android with it. A
+stream-only AirShow runs `--policy closed`, where `--disable` would be an error,
+so the list isn't passed there. With every protocol off, background mirroring
+isn't started at all.
 
 **One AirShow, two reasons to run.** In background mode AirShow runs when
 background mirroring is on *or* a stream receiver is configured. With only the

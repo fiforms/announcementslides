@@ -60,6 +60,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled }),
     }),
+  setAirshowProtocols: (disabled) =>
+    request('/api/local/airshow/protocols', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabled }),
+    }),
   airshowRemembered: () => request('/api/local/airshow/remembered'),
   airshowForget: (id) =>
     request('/api/local/airshow/forget', {
