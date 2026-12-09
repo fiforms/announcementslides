@@ -101,3 +101,90 @@ def test_handler_navigates_to_rewritten_url(monkeypatch):
     assert seen == ["http://192.168.1.50:8000" + PATH]
     peer.handle_peer_command({"type": "open-presentation", "payload": {"url": "file:///x"}}, "192.168.1.50", 8000)
     assert len(seen) == 1
+
+
+# --- address selection / verification hardening -----------------------------
+
+def _iface(address, prefix=24, virtual=False):
+    return {"address": address, "prefix": prefix, "virtual": virtual}
+
+
+LOCALS = [_iface("172.17.0.1", 16, virtual=True), _iface("192.168.1.10")]
+
+
+def test_candidates_prefer_shared_subnet_and_skip_own_addresses():
+    got = peer.peer_host_candidates(
+        ["172.17.0.1", "10.8.0.2", "169.254.9.9", "192.168.1.21", "127.0.0.1"],
+        hint_host="192.168.1.99", interfaces=LOCALS)
+    # 172.17.0.1 is our own docker bridge, 127.0.0.1 is loopback: both dropped.
+    assert got == ["192.168.1.21", "10.8.0.2", "169.254.9.9", "192.168.1.99"]
+
+
+def test_candidates_last_good_first_and_deduplicated():
+    got = peer.peer_host_candidates(["192.168.1.21", "10.8.0.2"], "10.8.0.2", last_good="10.8.0.2",
+                                    interfaces=LOCALS)
+    assert got == ["10.8.0.2", "192.168.1.21"]
+
+
+def test_candidates_fall_back_to_hint_when_nothing_advertised():
+    assert peer.peer_host_candidates([], "192.168.1.50", interfaces=LOCALS) == ["192.168.1.50"]
+    assert peer.peer_host_candidates([], None, interfaces=LOCALS) == []
+
+
+def test_socket_url_host_replaced_with_verified_address():
+    assert peer.socket_url_for("http://172.17.0.1:8000", "192.168.1.50") == "http://192.168.1.50:8000"
+    assert peer.socket_url_for("https://m.local:8443/x", "192.168.1.50") == "https://192.168.1.50:8443/x"
+
+
+class _Disc:
+    def __init__(self, addresses, port=8000):
+        self.entry = (addresses, port)
+
+    def get(self, _id):
+        return self.entry
+
+
+PEER = {"instanceId": "m1", "name": "M", "peerPublicKey": "k", "pairingPortHint": 8000, "hostHint": None}
+
+
+def _locate(bootstrap, addresses, last_good=None):
+    return peer.locate_master(
+        PEER, "me", _Disc(addresses), last_good, bootstrap=bootstrap,
+        candidates_fn=lambda a, h, g: peer.peer_host_candidates(a, h, g, interfaces=LOCALS))
+
+
+def test_locate_skips_dead_and_keeps_first_verified():
+    calls = []
+
+    def bootstrap(host, port, *a, timeout):
+        calls.append((host, timeout))
+        return None if host == "10.8.0.2" else {"socketUrl": "x"}
+
+    host, port, info = _locate(bootstrap, ["10.8.0.2", "192.168.1.21"])
+    assert host == "192.168.1.21" and port == 8000 and info
+    assert calls[0] == ("192.168.1.21", peer.CANDIDATE_TIMEOUT_SECONDS)
+
+
+def test_revoked_from_stray_address_does_not_repair_if_another_verifies():
+    def bootstrap(host, *a, timeout):
+        if host == "192.168.1.21":
+            raise peer.RepairNeeded("not-paired")  # another Revelation instance
+        return {"socketUrl": "x"}
+
+    host, _, _ = _locate(bootstrap, ["192.168.1.21", "10.8.0.2"])
+    assert host == "10.8.0.2"
+
+
+def test_revoked_only_when_no_address_verifies():
+    def bootstrap(host, *a, timeout):
+        if host == "192.168.1.21":
+            raise peer.RepairNeeded("not-paired")
+        return None
+
+    with pytest.raises(peer.RepairNeeded):
+        _locate(bootstrap, ["192.168.1.21", "10.8.0.2"])
+
+
+def test_no_candidates_or_none_verify_returns_none():
+    assert _locate(lambda *a, **k: None, []) is None
+    assert _locate(lambda *a, **k: None, ["192.168.1.21"]) is None

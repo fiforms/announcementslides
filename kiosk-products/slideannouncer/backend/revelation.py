@@ -265,11 +265,15 @@ def _error_code(resp: httpx.Response) -> str | None:
         return None
 
 
-async def pair(host: str, port: int, pin: str) -> dict:
+async def pair(host: str, port: int, pin: str, expected_instance_id: str | None = None,
+               expected_hostname: str | None = None) -> dict:
     """Runs the full PEERING.md (protocol 2) pairing flow against a candidate
     master and, on success, pins its public key into the trust store. The
-    PIN is sent to /peer/pair only and never persisted. Raises
-    RevelationPeerError with a message safe to show as-is."""
+    PIN is sent to /peer/pair only and never persisted. When the target came
+    from an mDNS scan, `expected_instance_id`/`expected_hostname` are what it
+    advertised: the address must identify itself as that master *before* the
+    PIN is sent, since a stale or typed address can be a different machine.
+    Raises RevelationPeerError with a message safe to show as-is."""
     base = f"http://{host}:{port}"
     _, public_pem = get_or_create_keypair()
     async with httpx.AsyncClient(timeout=10) as client:
@@ -283,6 +287,16 @@ async def pair(host: str, port: int, pin: str) -> dict:
         if identity.get("peerProtocol") != PEER_PROTOCOL:
             raise RevelationPeerError(
                 f"{host}:{port} speaks an incompatible peering protocol — update Revelation Snapshot Presenter there."
+            )
+
+        if expected_instance_id and identity.get("instanceId") and identity["instanceId"] != expected_instance_id:
+            raise RevelationPeerError(
+                f"{host}:{port} is a different Revelation instance than the one selected — rescan and try again."
+            )
+        if expected_hostname and identity.get("hostname") and identity["hostname"] != expected_hostname:
+            raise RevelationPeerError(
+                f"{host}:{port} is a different computer than the one selected "
+                f"(expected {expected_hostname}, got {identity['hostname']}) — rescan and try again."
             )
 
         own_id = get_own_instance_id()

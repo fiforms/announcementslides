@@ -243,12 +243,15 @@ class RevelationPairRequest(BaseModel):
     host: str
     port: int
     pin: str
+    # What the scan advertised for this target; checked before the PIN is sent.
+    instance_id: str | None = None
+    hostname: str | None = None
 
 
 @router.post("/api/local/revelation/pair")
 async def revelation_pair(body: RevelationPairRequest):
     try:
-        data = await revelation.pair(body.host, body.port, body.pin)
+        data = await revelation.pair(body.host, body.port, body.pin, body.instance_id, body.hostname)
     except revelation.RevelationPeerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"ok": True, **data}

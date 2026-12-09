@@ -13,7 +13,7 @@ const scanError = ref(null)
 const peers = ref([])
 const statusError = ref(null)
 
-const pairingTarget = ref(null) // { host, port, name } while the PIN form is open
+const pairingTarget = ref(null) // { host, port, name, instanceId, hostname } while the PIN form is open
 const pin = ref('')
 const pairing = ref(false)
 const pairError = ref(null)
@@ -101,7 +101,13 @@ async function loadStatus() {
 }
 
 function startPairing(instance) {
-  pairingTarget.value = { host: instance.host, port: instance.port, name: instance.hostname || instance.name }
+  pairingTarget.value = {
+    host: instance.host,
+    port: instance.port,
+    name: instance.hostname || instance.name,
+    instanceId: instance.instanceId,
+    hostname: instance.hostname,
+  }
   pin.value = ''
   pairError.value = null
   // showModal() (not just rendering the <dialog>) is what makes the rest of
@@ -134,7 +140,8 @@ async function confirmPairing() {
   pairing.value = true
   pairError.value = null
   try {
-    await api.revelationPair(pairingTarget.value.host, pairingTarget.value.port, pin.value)
+    const target = pairingTarget.value
+    await api.revelationPair(target.host, target.port, pin.value, target.instanceId, target.hostname)
     pairDialog.value?.close()
     await loadStatus()
   } catch (err) {
