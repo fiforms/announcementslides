@@ -37,6 +37,7 @@ const form = useForm({
     auto_update_enabled: props.device.auto_update_enabled,
     rx_enabled: receiver.enabled ?? receiver.local_enabled ?? false,
     rx_mode: receiver.mode ?? 'srt',
+    rx_passphrase_required: receiver.passphrase_required ?? true,
     rx_passphrase: receiver.passphrase || props.device.srt_sink_passphrase || '',
     rx_multicast_group: receiver.multicast_group || '',
     rx_multicast_port: receiver.multicast_port ?? 5000,
@@ -76,7 +77,10 @@ function passphraseProblem(value) {
     if (!/^[\x21-\x7E]+$/.test(value)) return t('slide_announcers.passphrase_chars');
     return null;
 }
+// SRT mode with the password switched off: nothing to validate or show.
+const isOpenSrt = computed(() => form.rx_mode === 'srt' && !form.rx_passphrase_required);
 const passphraseError = computed(() => {
+    if (isOpenSrt.value) return null;
     if (isMulticast.value) return passphraseProblem(form.rx_multicast_passphrase);
     if (isCaller.value) return passphraseProblem(form.rx_sender_passphrase);
     return passphraseProblem(form.rx_passphrase);
@@ -106,6 +110,7 @@ function submit() {
             enabled: !!data.rx_enabled,
             mode: data.rx_mode,
             passphrase: data.rx_passphrase || null,
+            passphrase_required: !!data.rx_passphrase_required,
             multicast_group: data.rx_multicast_group || null,
             multicast_port: data.rx_multicast_port === '' ? null : Number(data.rx_multicast_port),
             multicast_passphrase: data.rx_multicast_passphrase || null,
@@ -181,8 +186,10 @@ const connectUrl = computed(() => {
         return `rist://@0.0.0.0:${form.rx_sender_port}?secret=${encodeURIComponent(form.rx_sender_passphrase)}&aes-type=${form.rx_encryption_bits}&buffer=${bufferMs}`;
     }
     if (form.rx_mode === 'srt') {
-        if (!props.device.hostname || !form.rx_passphrase) return null;
-        return `srt://${props.device.hostname}.local:${receiver.srt_port ?? 7002}?mode=caller&latency=${latencyMs * 1000}&passphrase=${encodeURIComponent(form.rx_passphrase)}`;
+        if (!props.device.hostname) return null;
+        const url = `srt://${props.device.hostname}.local:${receiver.srt_port ?? 7002}?mode=caller&latency=${latencyMs * 1000}`;
+        if (isOpenSrt.value) return url;
+        return form.rx_passphrase ? `${url}&passphrase=${encodeURIComponent(form.rx_passphrase)}` : null;
     }
     const [host, port, secret] = isMulticast.value
         ? [form.rx_multicast_group, form.rx_multicast_port, form.rx_multicast_passphrase]
@@ -374,7 +381,14 @@ function copyConnectUrl() {
                     </div>
 
                     <!-- SRT / RIST Unicast: the device listens, senders connect to it. -->
-                    <div v-if="!isMulticast && !isCaller">
+                    <div v-if="form.rx_mode === 'srt'">
+                        <label class="flex items-center gap-2 text-sm font-medium text-gray-700">
+                            <input v-model="form.rx_passphrase_required" type="checkbox" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+                            {{ $t('slide_announcers.passphrase_required') }}
+                        </label>
+                        <p v-if="isOpenSrt" class="mt-1 text-xs text-amber-700">{{ $t('slide_announcers.no_passphrase_help') }}</p>
+                    </div>
+                    <div v-if="!isMulticast && !isCaller && !isOpenSrt">
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('slide_announcers.passphrase') }}</label>
                         <div class="flex gap-2">
                             <input v-model="form.rx_passphrase" type="text" autocomplete="off" spellcheck="false"
@@ -411,7 +425,7 @@ function copyConnectUrl() {
                     </div>
 
                     <!-- RIST Multicast: the device joins the group the sender transmits to. -->
-                    <div v-else class="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-4">
+                    <div v-else-if="isMulticast" class="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('slide_announcers.multicast_ip') }}</label>
                             <input v-model="form.rx_multicast_group" type="text" placeholder="239.1.2.3" autocomplete="off"

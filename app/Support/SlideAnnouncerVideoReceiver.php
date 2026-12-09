@@ -6,7 +6,7 @@ use App\Models\SlideAnnouncer;
 
 /**
  * Two-way sync of a Slide Announcer's LAN Video Receiver settings (on/off, mode,
- * passphrases, RIST multicast group/port or RIST caller sender host/port,
+ * passphrases (or none, for SRT), RIST multicast group/port or RIST caller sender host/port,
  * encryption), which can be edited
  * both on the device (Settings > LAN Video Receiver) and on the Slide
  * Announcer web page. Device side: slideannouncer/local-app/backend/
@@ -29,7 +29,7 @@ class SlideAnnouncerVideoReceiver
 
     /** Settable from either side — the fields push() sends down. */
     public const EDITABLE = [
-        'enabled', 'mode', 'passphrase', 'multicast_group', 'multicast_port', 'multicast_passphrase', 'rist_encryption_bits',
+        'enabled', 'mode', 'passphrase', 'passphrase_required', 'multicast_group', 'multicast_port', 'multicast_passphrase', 'rist_encryption_bits',
         'sender_host', 'sender_port', 'sender_passphrase', 'srt_latency_ms', 'rist_buffer_ms',
     ];
 
@@ -58,6 +58,9 @@ class SlideAnnouncerVideoReceiver
         return [
             'srt_sink_config' => 'sometimes|array',
             'srt_sink_config.enabled' => 'sometimes|boolean',
+            // false = SRT with no password: the device only receives it while its
+            // Screen Mirroring screen is open (an approval step), never in the background.
+            'srt_sink_config.passphrase_required' => 'sometimes|boolean',
             'srt_sink_config.mode' => 'required_with:srt_sink_config|in:'.implode(',', self::MODES),
             'srt_sink_config.passphrase' => ['nullable', 'string', ...$passphrase],
             'srt_sink_config.multicast_group' => [$multicast, 'nullable', 'ipv4', function ($attribute, $value, $fail) {
@@ -98,7 +101,7 @@ class SlideAnnouncerVideoReceiver
         foreach (self::EDITABLE as $key) {
             if (array_key_exists($key, $edit)) {
                 $next[$key] = match (true) {
-                    $key === 'enabled' => (bool) $edit[$key],
+                    in_array($key, ['enabled', 'passphrase_required'], true) => (bool) $edit[$key],
                     in_array($key, ['multicast_port', 'sender_port', 'rist_encryption_bits', 'srt_latency_ms', 'rist_buffer_ms'], true)
                         => $edit[$key] === null ? null : (int) $edit[$key],
                     default => $edit[$key],
@@ -108,8 +111,13 @@ class SlideAnnouncerVideoReceiver
 
         // '' (as the device reports an unset field) and null (as a blank
         // form field arrives) both mean "not set".
-        // An unreported `enabled` is off (the receiver is opt-in).
-        $norm = fn ($value, $key) => $key === 'enabled' ? (bool) $value : ($value === '' ? null : $value);
+        // An unreported `enabled` is off (the receiver is opt-in); an unreported
+        // `passphrase_required` is on (older devices always require one).
+        $norm = fn ($value, $key) => match (true) {
+            $key === 'enabled' => (bool) $value,
+            $key === 'passphrase_required' => $value !== false,
+            default => $value === '' ? null : $value,
+        };
         $changed = collect(self::EDITABLE)->contains(fn ($key) => $norm($next[$key] ?? null, $key) !== $norm($current[$key] ?? null, $key));
         if (! $changed) {
             return;

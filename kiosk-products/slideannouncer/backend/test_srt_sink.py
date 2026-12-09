@@ -329,3 +329,68 @@ def test_push_stays_with_the_bridge_on_the_legacy_engine(airshow_on, tmp_path, m
     monkeypatch.setattr(srt_sink, "rist_supported", lambda: True)
     assert not srt_sink.push_via_airshow(srt_sink.read_rist_push())
     assert srt_sink.airshow_stream_settings() is None
+
+
+# --- SRT without a password (passphrase_required = false) -------------------
+
+def _open_srt(**overrides):
+    srt_sink.update_settings({"passphrase_required": False, "enabled": True, **overrides})
+    return srt_sink.read_config()
+
+
+def test_password_is_required_by_default():
+    assert srt_sink.read_config()["passphrase_required"] is True
+    assert srt_sink.report()["passphrase_required"] is True
+
+
+def test_open_srt_is_listened_for_by_airshow_without_a_passphrase(airshow_on):
+    import json
+    _open_srt(srt_latency_ms=90)
+    assert _stream_file(airshow_on) == {"srtListenPort": 7002, "srtKeyLength": 16, "srtLatency": 90}
+    assert json.loads(airshow_on.read_text())["attended_only"] is True  # AirShow mode only
+
+
+def test_password_protected_srt_is_not_attended_only(airshow_on):
+    import json
+    srt_sink.update_settings({"enabled": True})
+    assert json.loads(airshow_on.read_text())["attended_only"] is False
+
+
+def test_open_srt_is_never_received_by_the_legacy_player(airshow_on):
+    config = _open_srt(receiver_engine="legacy")
+    assert srt_sink.effective_enabled(config) is False
+    assert _stream_file(airshow_on) == {}
+
+
+def test_open_srt_is_never_received_without_airshow(monkeypatch):
+    monkeypatch.setattr(srt_sink, "airshow_usable", lambda: False)
+    assert srt_sink.effective_enabled(_open_srt()) is False
+
+
+def test_stored_passphrase_survives_going_open_and_back(airshow_on):
+    srt_sink.update_settings({"passphrase": "KeepThisOne1", "enabled": True})
+    _open_srt()
+    srt_sink.update_settings({"passphrase_required": True})
+    assert srt_sink.read_config()["passphrase"] == "KeepThisOne1"
+    assert _stream_file(airshow_on)["srtPassphrase"] == "KeepThisOne1"
+
+
+def test_rist_unicast_keeps_its_passphrase_when_srt_is_open(airshow_on):
+    import json
+    config = _open_srt(mode="rist_unicast")
+    assert config["passphrase"]  # generated on enable, as before
+    assert "ristSecret" in _stream_file(airshow_on)
+    assert json.loads(airshow_on.read_text())["attended_only"] is False
+
+
+def test_sender_url_has_no_passphrase_when_open():
+    config = _open_srt()
+    url = srt_sink.sender_url("pi", config)
+    assert url.startswith("srt://pi.local:7002?mode=caller") and "passphrase" not in url
+
+
+def test_server_push_can_turn_the_password_off_and_on():
+    srt_sink.apply_server_config({"revision": 1, "passphrase_required": False})
+    assert srt_sink.read_config()["passphrase_required"] is False
+    srt_sink.apply_server_config({"revision": 2, "passphrase_required": True})
+    assert srt_sink.read_config()["passphrase_required"] is True

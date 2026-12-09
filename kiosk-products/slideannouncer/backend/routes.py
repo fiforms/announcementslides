@@ -134,6 +134,7 @@ class SrtSinkSettingsRequest(BaseModel):
     mode: str | None = None
     receiver_engine: str | None = None
     passphrase: str | None = None
+    passphrase_required: bool | None = None
     multicast_group: str | None = None
     multicast_port: int | None = None
     multicast_passphrase: str | None = None

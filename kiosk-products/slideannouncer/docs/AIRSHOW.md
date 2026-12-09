@@ -220,6 +220,18 @@ a cast and the update hold sees `airshow_casting`.
 AirShow serves one stream sender at a time; a second SRT/RIST sender is refused
 while one is connected.
 
+**SRT without a passphrase.** In SRT mode, *Require passphrase* can be switched
+off (`passphrase_required: false`, editable on the device and on the web page;
+the stored passphrase is kept). Then `airshow_stream_settings()` leaves out
+`srtPassphrase` and marks `/data/status/airshow-stream.json` `attended_only`:
+only AirShow mode (`session attended`, Menu → Screen Mirroring) reads those keys;
+background AirShow and the stream-only AirShow never listen for it, and the
+legacy browser player never receives it (`srt_sink.effective_enabled()` is false
+without AirShow, since it can't approve a sender). RIST modes always need a
+secret. **Known gap:** AirShow v0.2.0+fiforms5 has no approval prompt for SRT; a
+passphrase-less listener takes any sender on the local network. Until AirShow
+prompts for it, "with approval" means only "while Screen Mirroring is on screen".
+
 ## What to expect when casting
 
 Behaviour of AirShow itself (from the handoff), worth knowing before calling

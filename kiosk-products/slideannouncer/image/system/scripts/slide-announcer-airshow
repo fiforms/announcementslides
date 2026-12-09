@@ -138,10 +138,16 @@ STREAM_KEYS = {
 }
 
 
-def read_stream_settings(path: Path | None = None) -> dict:
-    """STREAM_FILE's keys that are known and well-typed, else {}."""
+def read_stream_settings(path: Path | None = None, attended: bool = False) -> dict:
+    """STREAM_FILE's keys that are known and well-typed, else {}. A file marked
+    `attended_only` (a password-less SRT listener, which AirShow can't ask
+    anyone to approve) is honoured only by AirShow mode, never the background
+    AirShow."""
     try:
-        data = json.loads((path or STREAM_FILE).read_text()).get("stream")
+        content = json.loads((path or STREAM_FILE).read_text())
+        data = content.get("stream")
+        if content.get("attended_only") is True and not attended:
+            return {}
     except (OSError, ValueError, AttributeError):
         return {}
     if not isinstance(data, dict):
@@ -305,7 +311,7 @@ def prepare_registry(mode: str) -> int:
 def attended() -> int:
     ensure_config_home()
     try:
-        apply_stream_settings(read_stream_settings())
+        apply_stream_settings(read_stream_settings(attended=True))
     except OSError as exc:
         log(f"can't update the stream settings ({exc})")
     argv = [AIRSHOW, "--approval", "prompt", "--quit-keys", QUIT_KEYS,
