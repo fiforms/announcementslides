@@ -53,7 +53,6 @@ class HandleInertiaRequests extends Middleware
             'widgetLocation' => fn () => Widget::enabledBySlug() ? WidgetLocation::forRequest($request) : null,
             // The bell's badge: unread notifications still in the inbox.
             'unreadNotifications' => fn () => $request->user()?->unreadNotificationCount() ?? 0,
-            'slideDelaySeconds' => $request->user()?->slideDelaySeconds() ?? (int) config('slides.slide_delay_seconds'),
             'flash' => [
                 'success' => session('success'),
                 'error'   => session('error'),

@@ -391,6 +391,21 @@ function createShow() {
     });
 }
 
+function onShowDelayChange(event) {
+    const n = Math.round(Number(event.target.value));
+    if (!Number.isFinite(n) || n < 1) {
+        event.target.value = selectedShow.value.delay_seconds;
+        return;
+    }
+    updateShowSettings({ delay_seconds: n });
+}
+
+// A slide's own time within this show (null clears it back to the show's delay).
+function setSlideDelay(slide, delay_seconds) {
+    router.patch(route('shows.slides.delay', { show: props.selectedShowId, slide: slide.id, entity_id: props.entity.id }),
+        { delay_seconds }, { preserveScroll: true, only: ['showSlides', 'flash', 'errors'] });
+}
+
 // Updates the currently-selected show's auto-fill. Debounced isn't
 // needed since these are discrete select/checkbox changes, not free typing.
 function updateShowSettings(changes) {
@@ -592,6 +607,14 @@ function persistLeaderOrder() {
                             {{ $t('show_manage.add_nearby') }}
                         </label>
                     </div>
+                </div>
+                <div class="rounded-lg border-2 border-gray-300 bg-white px-3 py-2">
+                    <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $t('show_manage.delay') }}</p>
+                    <input type="number" min="1" max="3600" step="1" required :key="selectedShow.id + '-' + selectedShow.delay_seconds"
+                        :value="selectedShow.delay_seconds"
+                        @change="onShowDelayChange($event)"
+                        class="w-24 rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                    <p class="mt-1 text-xs text-gray-500">{{ $t('show_manage.delay_hint') }}</p>
                 </div>
                 <div v-if="!selectedShow.is_main" class="rounded-lg border-2 border-gray-300 bg-white px-3 py-2">
                     <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $t('show_manage.play_mode') }}</p>
@@ -821,7 +844,7 @@ function persistLeaderOrder() {
                                 <p class="px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{{ zoneLabel(zone) }}</p>
                                 <ShowSlideRow v-for="slide in zoneGroups[zone]" :key="slide.id"
                                     :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
-                                    :show-edit="canEdit(slide)"
+                                    :show-edit="canEdit(slide)" :show-delay="selectedShow.delay_seconds" @delay="setSlideDelay(slide, $event)"
                                     @dragstart="dragStart(slide, 'show')" @dragend="dragEnd"
                                     @dragover.prevent.stop @drop.stop="dropOnZone(zone, slide)"
                                     @edit="openEdit(slide)" @open="openLightbox" />
@@ -833,6 +856,7 @@ function persistLeaderOrder() {
                                 <ShowSlideRow v-for="slide in zoneGroups[zone]" :key="slide.id"
                                     :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
                                     :draggable="true" :auto-tag="true" :show-edit="canEdit(slide)"
+                                    :show-delay="selectedShow.delay_seconds" @delay="setSlideDelay(slide, $event)"
                                     @dragstart="dragStart(slide, 'show')" @dragend="dragEnd" @edit="openEdit(slide)" @open="openLightbox" />
                             </div>
                         </template>

@@ -61,6 +61,7 @@ class ShowController extends Controller
             'shows' => $shows->map(fn ($s) => [
                 'id' => $s->id, 'name' => $s->name, 'is_main' => $s->is_main,
                 'auto_fill_global' => $s->auto_fill_global, 'auto_fill_nearby' => $s->auto_fill_nearby, 'play_mode' => $s->play_mode,
+                'delay_seconds' => $s->delay_seconds,
             ]),
             'selectedShowId' => $selectedShow->id,
             'frame' => [
@@ -133,6 +134,7 @@ class ShowController extends Controller
             'auto_fill_global' => 'sometimes|boolean',
             'auto_fill_nearby' => 'sometimes|boolean',
             'play_mode' => ['sometimes', Rule::in(Show::PLAY_MODES)],
+            'delay_seconds' => ['sometimes', 'integer', 'min:'.Show::MIN_DELAY_SECONDS, 'max:'.Show::MAX_DELAY_SECONDS],
         ]);
 
         // Each field is a true partial patch: only touch it if the request
@@ -161,6 +163,9 @@ class ShowController extends Controller
         // The main show is the default rotation, never a pick-one menu.
         if ($request->filled('play_mode') && !$show->is_main) {
             $attrs['play_mode'] = $request->input('play_mode');
+        }
+        if ($request->filled('delay_seconds')) {
+            $attrs['delay_seconds'] = (int) $request->input('delay_seconds');
         }
         $show->update($attrs);
 
@@ -445,6 +450,27 @@ class ShowController extends Controller
     }
 
     /**
+     * Set (or clear, with null) one slide's own time within this show,
+     * overriding the show's delay — e.g. a 60-second welcome ahead of
+     * 10-second announcements. It lives on the pivot, so it applies to any
+     * slide in the show (global ones included) and to this show only.
+     */
+    public function setSlideDelay(Request $request, Show $show, Slide $slide)
+    {
+        $entityId = $this->authorizedEntityId($request);
+        abort_unless($show->entity_id === $entityId, 404);
+        abort_unless($show->slides()->whereKey($slide->id)->exists(), 404);
+
+        $data = $request->validate([
+            'delay_seconds' => ['nullable', 'integer', 'min:'.Show::MIN_DELAY_SECONDS, 'max:'.Show::MAX_DELAY_SECONDS],
+        ]);
+
+        $show->slides()->updateExistingPivot($slide->id, ['delay_seconds' => $data['delay_seconds'] ?? null]);
+
+        return back();
+    }
+
+    /**
      * Bulk-detach every slide in this show that's currently expired — the
      * one-click cleanup for the show editor's collapsible "expired" pane.
      * Expiry never detaches a slide on its own (it's a query-time filter
@@ -555,6 +581,8 @@ class ShowController extends Controller
             'uploader' => $slide->uploader?->only('id', 'name'),
             'validation_issues' => $slide->validation_issues,
             'media' => $this->mediaResource($slide),
+            // Own time within this show; null = the show's delay.
+            'delay_seconds' => $slide->showDelaySeconds(),
             'zone' => isset($slide->show_sort_order) ? SortZones::zoneFor((int) $slide->show_sort_order) : null,
             'linked_elsewhere' => (bool) ($slide->linked_elsewhere ?? false),
         ];

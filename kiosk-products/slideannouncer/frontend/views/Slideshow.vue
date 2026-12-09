@@ -376,9 +376,16 @@ const needsAttention = computed(() => {
   return !!status.value.sync?.last_error
 })
 
-function slideIntervalMs() {
-  const seconds = settings.value?.interval_seconds
-  return (typeof seconds === 'number' && seconds > 0 ? seconds : DEFAULT_INTERVAL_SECONDS) * 1000
+// How long a slide holds: its own time within the show, else the show's delay.
+// A server that predates per-show timing sends neither; it still sends the
+// device's old `settings.interval_seconds`, then the built-in default.
+function slideIntervalMs(slide = currentSlide.value) {
+  const positive = (n) => (typeof n === 'number' && n > 0 ? n : null)
+  const seconds = positive(slide?.delay_seconds)
+    ?? positive(activeShow()?.delay_seconds)
+    ?? positive(settings.value?.interval_seconds)
+    ?? DEFAULT_INTERVAL_SECONDS
+  return seconds * 1000
 }
 
 function clearPlayThroughFallback() {
@@ -389,7 +396,7 @@ function clearPlayThroughFallback() {
 }
 
 function restartAdvanceTimer() {
-  if (advanceTimer) clearInterval(advanceTimer)
+  if (advanceTimer) clearTimeout(advanceTimer)
   advanceTimer = null
   // Waiting for the next slide to load: the countdown restarts when it
   // appears (trySwap), not before.
@@ -407,7 +414,10 @@ function restartAdvanceTimer() {
   // would keep ticking on its old schedule straight through a
   // play_through video it was never restarted for, and cut it off
   // mid-playback instead of waiting for onVideoEnded.
-  advanceTimer = setInterval(() => {
+  // A one-shot timeout, not an interval: each slide can hold for a different
+  // time, and every advance re-arms the timer for the slide it lands on.
+  advanceTimer = setTimeout(() => {
+    advanceTimer = null
     goToIndex(targetIndex() + 1)
   }, slideIntervalMs())
 }
@@ -474,7 +484,7 @@ function goToIndex(index) {
   // Menu shows move only by picking from the grid: no next/previous/loop.
   if (isMenu.value && !picked.value) return
   const target = ((index % len) + len) % len
-  if (advanceTimer) clearInterval(advanceTimer)
+  if (advanceTimer) clearTimeout(advanceTimer)
   advanceTimer = null
   clearPlayThroughFallback()
   if (target === currentIndex.value && activeStage.value) {
@@ -564,7 +574,7 @@ function togglePause() {
 // exactly where it would have been once the overlay closes.
 watch(menuOpen, (open) => {
   if (open) {
-    if (advanceTimer) clearInterval(advanceTimer)
+    if (advanceTimer) clearTimeout(advanceTimer)
     advanceTimer = null
     clearPlayThroughFallback()
   } else {
@@ -580,7 +590,7 @@ watch(menuOpen, (open) => {
 // video slide's audio mixed with the external feed's own sound.
 watch(externalPlaybackActive, (active) => {
   if (active) {
-    if (advanceTimer) clearInterval(advanceTimer)
+    if (advanceTimer) clearTimeout(advanceTimer)
     advanceTimer = null
     clearPlayThroughFallback()
     activeVideo()?.pause()
@@ -697,7 +707,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (advanceTimer) clearInterval(advanceTimer)
+  if (advanceTimer) clearTimeout(advanceTimer)
   if (refreshTimer) clearInterval(refreshTimer)
   if (statusTimer) clearInterval(statusTimer)
   if (externalPlaybackTimer) clearInterval(externalPlaybackTimer)

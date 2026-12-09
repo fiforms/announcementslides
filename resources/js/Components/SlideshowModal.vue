@@ -1,6 +1,5 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { usePage } from '@inertiajs/vue3';
 import SlideStage from '@/Components/SlideStage.vue';
 import ShowFrameLayer from '@/Components/ShowFrameLayer.vue';
 import FrameAudio from '@/Components/FrameAudio.vue';
@@ -16,7 +15,7 @@ const props = defineProps({
     // The show's frame (background under, overlay + widgets over every slide),
     // or null. Mounted once, outside the per-slide fade.
     frame: { type: Object, default: null },
-    // Overrides the profile's slide delay when set.
+    // The show's delay in seconds; a slide's own `delay_seconds` overrides it.
     intervalSeconds: { type: Number, default: null },
     // A "menu" show (play_mode 'menu'): a grid to pick from instead of a
     // looping sequence. A picked slide plays once and holds (a video freezes
@@ -27,7 +26,6 @@ const props = defineProps({
 
 const emit = defineEmits(['close']);
 
-const page = usePage();
 const currentIndex = ref(0);
 const isPaused = ref(false);
 const showControls = ref(true);
@@ -234,8 +232,8 @@ function formatTime(seconds) {
     return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-// The viewer's profile slide delay (shared Inertia prop; site default when anonymous).
-const getSlideshowInterval = () => (props.intervalSeconds || Number(page.props.slideDelaySeconds) || 12) * 1000;
+// A slide's own time (its override within this show) wins over the show's delay.
+const getSlideshowInterval = (slide = currentSlide.value) => (Number(slide?.delay_seconds) || props.intervalSeconds || 12) * 1000;
 
 // Routed through goToIndex so each auto-advance (timer or a play_through
 // video's 'ended') re-arms the countdown for the next slide, including the

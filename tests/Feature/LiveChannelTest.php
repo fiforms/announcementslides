@@ -111,7 +111,7 @@ class LiveChannelTest extends TestCase
         $this->actingAs($this->admin)->patch(route('admin.live-channels.update', $channel), ['name' => 'Hope', 'url' => self::HLS])
             ->assertSessionHasNoErrors();
 
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $this->app['auth']->forgetGuards();
         $this->getJson(route('play.slides', ['token' => $link->token]))
             ->assertOk()
@@ -180,7 +180,7 @@ class LiveChannelTest extends TestCase
         $zype = $this->channel('https://player.zype.com/embed/69d0a21416d3588e4d7f9349.html?api_key=tq1hOEn0RGXLdpr2Z69t61rs2EPMmOk6Y4vh8YGDCBqNmUuSMfer2kzdp0nBup2z', 'AFTV');
         $this->pick($zype->id, muted: true);
 
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $this->app['auth']->forgetGuards();
         $response = $this->getJson(route('play.slides', ['token' => $link->token]))->assertOk();
         $this->assertSame([$img->id], array_column($response->json('slides'), 'id'));

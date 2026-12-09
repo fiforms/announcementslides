@@ -163,6 +163,7 @@ Route::middleware(['auth', 'not-banned'])->group(function () {
         Route::delete('/{show}', [ShowController::class, 'destroy'])->name('destroy');
         Route::post('/{show}/slides', [ShowController::class, 'attach'])->name('slides.attach');
         Route::delete('/{show}/slides/{slide}', [ShowController::class, 'detach'])->name('slides.detach');
+        Route::patch('/{show}/slides/{slide}/delay', [ShowController::class, 'setSlideDelay'])->name('slides.delay');
         Route::post('/{show}/slides/detach-expired', [ShowController::class, 'detachExpired'])->name('slides.detachExpired');
         Route::post('/{show}/reorder', [ShowController::class, 'reorder'])->name('reorder');
         Route::get('/{show}/overlay', [ShowController::class, 'showOverlay'])->name('overlay.show');

@@ -358,6 +358,8 @@ def _build_active_playlist(manifest: dict) -> list:
                 "media_url": f"/media/{base}" if base_ok else None,
                 "mime_type": entry.get("mime_type") if base_ok else None,
                 "video_playback_mode": entry.get("video_playback_mode"),
+                # This slide's own time in this show (None = the show's delay).
+                "delay_seconds": entry.get("delay_seconds"),
                 # A silent library backdrop: played muted, and the show's music keeps going.
                 "video_muted": bool(entry.get("video_muted")),
                 "overlay_media_url": f"/media/{overlay}" if overlay_ok else None,
@@ -370,6 +372,7 @@ def _build_active_playlist(manifest: dict) -> list:
             "is_channel": bool(show.get("is_channel")),
             # 'menu' = a grid to pick a slide from, played once (see Slideshow.vue).
             "play_mode": show.get("play_mode") or "sequence",
+            "delay_seconds": show.get("delay_seconds"),
             "slides": slides,
             "frame": frame,
         })
@@ -487,6 +490,14 @@ async def sync_once() -> None:
                 slides_manifest[slide_id] = entry
                 downloaded_this_cycle[slide_id] = entry
 
+            # A slide in several shows is downloaded once and its entry reused,
+            # but its time is per show: re-apply this show's own value (on a
+            # copy, so the shared entry isn't altered for the other shows).
+            for slide in show.get("slides", []):
+                slide_id = str(slide["id"])
+                if slide_id in slides_manifest:
+                    slides_manifest[slide_id] = {**slides_manifest[slide_id], "delay_seconds": slide.get("delay_seconds")}
+
             new_manifest[show_id] = {
                 "name": show.get("name"),
                 "is_main": bool(show.get("is_main")),
@@ -494,6 +505,8 @@ async def sync_once() -> None:
                 # show (the remote menu groups these under "Live Channels").
                 "is_channel": bool(show.get("is_channel")),
                 "play_mode": show.get("play_mode") or "sequence",
+                # Seconds each slide holds; a slide's own delay_seconds overrides it.
+                "delay_seconds": show.get("delay_seconds"),
                 "slides": slides_manifest,
                 "frame": await _sync_frame(client, show_id, show.get("frame"), manifest.get(show_id, {}).get("frame")),
             }

@@ -574,6 +574,10 @@
         "play_mode_sequence": "Sequence — play in order, looping",
         "play_mode_menu": "Menu — pick one from a grid",
         "play_mode_hint": "In a menu, viewers choose a slide from a grid; it plays once and holds on its last frame, and Back returns to the grid. Good for a numbered video series. Shows with a background video leave video slides out.",
+        "delay": "Seconds per slide",
+        "delay_hint": "How long each slide stays on screen before the next one. A slide can override this with its own time (the stopwatch field on its row). Applies to the web slideshow, shared links and Slide Announcers.",
+        "slide_delay_label": "Own time for this slide (seconds). Leave empty to use the show's delay.",
+        "slide_delay_placeholder": "{n}s",
         "always_on_main": "(always on for Main)",
         "available_slides": "Available slides",
         "unused_slides": "Unused slides",
@@ -781,8 +785,6 @@
         "language_help": "Filters which language-specific slides sync to this device, and sets its on-screen UI language. Leave unset to fall back to the language configured on the device itself before pairing.",
         "update_channel": "Update channel",
         "auto_update": "Auto-install updates",
-        "slide_duration": "Slide duration (seconds)",
-        "slide_duration_help": "How long each slide stays on screen before switching to the next.",
         "stream_timeout": "Stop live streams after (hours idle)",
         "stream_timeout_help": "A live channel or YouTube background stops after this many hours with no button pressed on the remote, so it doesn't stream all week to an empty building. Any button starts it again. 0 = never stop.",
         "srt_latency": "SRT latency",
@@ -965,7 +967,6 @@
         "show_main": "Main Show (follows the church's main show)",
         "field_language": "Language",
         "language_all": "All languages",
-        "field_delay": "Seconds per slide",
         "create": "Create link",
         "save": "Save changes",
         "cancel": "Cancel",
@@ -977,8 +978,7 @@
         "copied": "Copied!",
         "open": "Open",
         "revoke": "Revoke",
-        "revoke_confirm": "Revoke \"{title}\"? Any screen using this link will stop playing, and the link can't be restored.",
-        "seconds": "{n} s"
+        "revoke_confirm": "Revoke \"{title}\"? Any screen using this link will stop playing, and the link can't be restored."
     },
     "setup": {
         "title": "Set up",

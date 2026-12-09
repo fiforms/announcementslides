@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
  * A revocable, unguessable URL that plays one entity's show full-screen with
  * no login — for browser-capable devices (hallway TVs, a member's computer)
  * that can be given a URL but not a session. The link carries its own
- * settings (show, language, slide delay); see PlayLinkController.
+ * settings (show, language); the pace comes from the show; see PlayLinkController.
  */
 class PlayLink extends Model
 {
@@ -19,7 +19,7 @@ class PlayLink extends Model
 
     protected $fillable = [
         'entity_id', 'show_id', 'language_id', 'title', 'token',
-        'delay_seconds', 'created_by', 'last_used_at', 'revoked_at',
+        'created_by', 'last_used_at', 'revoked_at',
     ];
 
     protected function casts(): array

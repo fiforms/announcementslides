@@ -36,15 +36,28 @@ class Show extends Model
 
     protected $fillable = [
         'token', 'entity_id', 'global_template_id', 'name', 'is_main', 'language_id',
-        'auto_fill_global', 'auto_fill_nearby', 'auto_delete_when_empty', 'frame_youtube', 'frame_channel_id', 'frame_channel_muted', 'frame_audio_volume', 'frame_audio_shuffle', 'play_mode', 'created_by',
+        'auto_fill_global', 'auto_fill_nearby', 'auto_delete_when_empty', 'frame_youtube', 'frame_channel_id', 'frame_channel_muted', 'frame_audio_volume', 'frame_audio_shuffle', 'play_mode', 'delay_seconds', 'created_by',
     ];
 
     public const PLAY_MODES = ['sequence', 'menu'];
+
+    /** Bounds (seconds) for a show's delay and for a slide's override of it. */
+    public const MIN_DELAY_SECONDS = 1;
+    public const MAX_DELAY_SECONDS = 3600;
+
+    /** The column has a DB default, but a model created in memory must carry it too. */
+    protected static function booted(): void
+    {
+        static::creating(function (self $model) {
+            $model->delay_seconds ??= (int) config('slides.slide_delay_seconds');
+        });
+    }
 
     protected function casts(): array
     {
         return [
             'is_main' => 'boolean',
+            'delay_seconds' => 'integer',
             'auto_fill_global' => 'boolean',
             'auto_fill_nearby' => 'boolean',
             'auto_delete_when_empty' => 'boolean',
@@ -90,7 +103,7 @@ class Show extends Model
     public function slides(): BelongsToMany
     {
         return $this->belongsToMany(Slide::class, 'show_slides')
-            ->withPivot('sort_order', 'auto_added')
+            ->withPivot('sort_order', 'auto_added', 'delay_seconds')
             ->withTimestamps()
             ->orderBy('show_slides.sort_order');
     }

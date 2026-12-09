@@ -22,6 +22,8 @@ const props = defineProps({
     promoToken: { type: String, default: null },
     playMode: { type: String, default: 'sequence' },
     playTitle: { type: String, default: null },
+    // The viewed show's delay (seconds per slide); a slide may carry its own.
+    delaySeconds: { type: Number, default: 12 },
     frame: { type: Object, default: null },
     availableShows: { type: Array, default: () => [] },
     initialSlide: { type: Object, default: null },
@@ -406,7 +408,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState));
             <p class="text-sm text-gray-400">{{ $t('slides.check_back_soon') }}</p>
         </div>
         <!-- Slideshow Modal -->
-        <SlideshowModal :show="showSlideshow" :slides="slideshowSlides" :frame="frame" :menu="playMode === 'menu'" :menu-title="playTitle || ''" @close="showSlideshow = false" />
+        <SlideshowModal :show="showSlideshow" :slides="slideshowSlides" :frame="frame" :menu="playMode === 'menu'" :menu-title="playTitle || ''" :interval-seconds="delaySeconds" @close="showSlideshow = false" />
         <RevelationInfoModal :show="showRevelationInfo" @close="showRevelationInfo = false" />
 
         <SlideLightbox :slide="lightboxSlide" :start-expanded="lightboxStartExpanded" @close="closeLightbox" />

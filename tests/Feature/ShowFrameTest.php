@@ -184,7 +184,7 @@ class ShowFrameTest extends TestCase
     public function test_a_play_link_reads_only_its_own_shows_frame_widget_data(): void
     {
         $id = $this->placeCalendar();
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $url = fn () => route('play.widget-data', ['token' => $link->token, 'slideMedia' => $id, 'element' => 'as-el-1', 'endpoint' => 'events']);
         $this->app['auth']->forgetGuards();
 
@@ -214,7 +214,7 @@ class ShowFrameTest extends TestCase
     {
         $this->slide('image/jpeg', 'img');
         $this->slide('video/mp4', 'vid');
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $this->app['auth']->forgetGuards();
         $get = fn () => $this->getJson(route('play.slides', ['token' => $link->token]))->assertOk();
 
@@ -310,7 +310,7 @@ class ShowFrameTest extends TestCase
         $img = $this->slide('image/jpeg', 'img');
         $this->slide('video/mp4', 'vid');
         $this->saveYoutube('PLabcdefghijklmnopqrstuvwxyz012345', muted: true);
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $this->app['auth']->forgetGuards();
 
         $response = $this->getJson(route('play.slides', ['token' => $link->token]))->assertOk();

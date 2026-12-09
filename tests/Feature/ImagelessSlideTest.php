@@ -143,7 +143,7 @@ class ImagelessSlideTest extends TestCase
         $overlayOnly = $this->slide('Overlay', mime: null, overlay: true);
         $this->slide('Empty', mime: null);
 
-        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall', 'delay_seconds' => 20]);
+        $link = PlayLink::create(['entity_id' => $this->entity->id, 'title' => 'Hall']);
         $this->app['auth']->forgetGuards();
         $slides = $this->getJson(route('play.slides', ['token' => $link->token]))->assertOk()->json('slides');
 

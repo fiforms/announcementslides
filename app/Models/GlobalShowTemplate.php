@@ -22,9 +22,17 @@ class GlobalShowTemplate extends Model
 {
     use HasPublicToken;
 
-    protected $fillable = ['token', 'name', 'play_mode', 'created_by'];
+    protected $fillable = ['token', 'name', 'play_mode', 'delay_seconds', 'created_by'];
 
     protected $casts = ['announced_at' => 'datetime'];
+
+    /** The column has a DB default, but a model created in memory must carry it too. */
+    protected static function booted(): void
+    {
+        static::creating(function (self $model) {
+            $model->delay_seconds ??= (int) config('slides.slide_delay_seconds');
+        });
+    }
 
     public function shows(): HasMany
     {

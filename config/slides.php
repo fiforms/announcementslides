@@ -19,10 +19,10 @@ return [
     | Slide delay
     |--------------------------------------------------------------------------
     |
-    | Default seconds each slide shows before a slideshow auto-advances, both
-    | in the browser slideshow and the REVELation Snapshot Presenter export.
-    | Users can override it with a per-user setting (setting_tag =
-    | 'slide_delay_seconds'); anonymous viewers always use this default.
+    | Default seconds each slide shows before a slideshow auto-advances. Only
+    | the starting value for the migration backfill and for a show with none
+    | set: the live delay is per show (shows.delay_seconds), with an optional
+    | per-slide override (show_slides.delay_seconds).
     |
     */
     'slide_delay_seconds' => env('SLIDES_SLIDE_DELAY_SECONDS', 12),

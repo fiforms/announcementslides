@@ -26,7 +26,6 @@ class ProfileController extends Controller
             'status' => session('status'),
             'authMethod' => $user->google_id ? 'google' : 'password',
             'nearbyRadiusMiles' => (int) $user->setting('nearby_radius_miles', config('slides.nearby_radius_miles')),
-            'slideDelaySeconds' => $user->slideDelaySeconds(),
             'notificationPreferences' => NotificationPreferences::forUser($user),
             'subscriptions' => $user->entities()
                 ->orderBy('name')
@@ -60,13 +59,12 @@ class ProfileController extends Controller
     }
 
     /**
-     * Update the user's per-user settings (e.g. nearby sharing radius, slide delay).
+     * Update the user's per-user settings (e.g. nearby sharing radius).
      */
     public function updateSettings(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'nearby_radius_miles' => ['sometimes', 'required', 'integer', 'min:1', 'max:500'],
-            'slide_delay_seconds' => ['sometimes', 'required', 'integer', 'min:1', 'max:600'],
         ]);
 
         foreach ($validated as $tag => $value) {
