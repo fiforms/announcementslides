@@ -12,6 +12,13 @@ const localEnabled = ref(false)
 const serverAllows = ref(true)
 const mode = ref('srt') // 'srt' | 'rist_unicast' | 'rist_caller' | 'rist_multicast' — see backend srt_sink.MODES
 const ristSupported = ref(true)
+// Which program receives the stream: 'airshow' (low latency, straight to the
+// screen) or 'legacy' (the browser player). airshowAvailable is false on a
+// device whose image has no AirShow with stream support; engineInUse is what
+// the saved settings actually resolve to (multicast always needs 'legacy').
+const receiverEngine = ref('airshow')
+const airshowAvailable = ref(false)
+const engineInUse = ref('legacy')
 const passphrase = ref('')
 const connectUrl = ref(null)
 const debugOverlay = ref(false)
@@ -48,6 +55,12 @@ const modeOptions = computed(() => [
     { value: 'rist_multicast', label: t('settings.srtSink.modeRistMulticast') },
   ] : []),
 ])
+
+const engineOptions = computed(() => [
+  { value: 'airshow', label: t('settings.srtSink.engineAirshow') },
+  { value: 'legacy', label: t('settings.srtSink.engineLegacy') },
+])
+const savingEngine = ref(false)
 
 const encryptionOptions = [
   { value: 128, label: 'AES-128' },
@@ -86,6 +99,9 @@ function applyStatus(data) {
   localEnabled.value = data.local_enabled
   serverAllows.value = data.server_allows
   mode.value = data.mode
+  receiverEngine.value = data.receiver_engine
+  airshowAvailable.value = data.airshow_available
+  engineInUse.value = data.engine_in_use
   ristSupported.value = data.rist_supported
   passphrase.value = data.passphrase
   connectUrl.value = data.connect_url
@@ -156,6 +172,12 @@ async function setMode(value) {
   savingMode.value = true
   await saveSettings({ mode: value })
   savingMode.value = false
+}
+
+async function setEngine(value) {
+  savingEngine.value = true
+  await saveSettings({ receiver_engine: value })
+  savingEngine.value = false
 }
 
 async function setEncryption(value) {
@@ -285,6 +307,17 @@ onMounted(() => {
         <p v-if="!serverAllows" class="pill warn note">{{ t('settings.srtSink.serverDisabled') }}</p>
 
         <div class="form-grid">
+          <!-- Only offered when this device's AirShow can receive streams;
+               otherwise the browser player is the only choice. -->
+          <template v-if="airshowAvailable">
+            <span class="label">{{ t('settings.srtSink.engine') }}</span>
+            <div class="row">
+              <Dropdown :model-value="receiverEngine" :options="engineOptions" :disabled="savingEngine" @update:model-value="setEngine" />
+            </div>
+            <p class="hint mode-hint">{{ t(`settings.srtSink.engineHint.${engineInUse}`) }}</p>
+            <p v-if="receiverEngine === 'airshow' && engineInUse === 'legacy'" class="hint mode-hint">{{ t('settings.srtSink.engineMulticastNote') }}</p>
+          </template>
+
           <span class="label">{{ t('settings.srtSink.mode') }}</span>
           <div class="row">
             <Dropdown :model-value="mode" :options="modeOptions" :disabled="savingMode" @update:model-value="setMode" />
@@ -395,7 +428,8 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="setting">
+      <!-- The overlay is drawn by the browser player; AirShow has its own HUD. -->
+      <div v-if="engineInUse === 'legacy'" class="setting">
         <div class="setting-text">
           <span class="setting-name">{{ t('settings.srtSink.debugOverlayTitle') }}</span>
           <span class="hint">{{ t('settings.srtSink.debugOverlayHint') }}</span>

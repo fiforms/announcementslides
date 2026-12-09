@@ -89,3 +89,190 @@ def test_server_push_keeps_its_own_passphrase_when_enabling():
 def test_local_enable_is_reported_up():
     srt_sink.set_local_enabled(True)
     assert srt_sink.report()["enabled"] is True
+
+
+# --- AirShow as the receiver ---------------------------------------------
+
+@pytest.fixture
+def airshow_on(tmp_path, monkeypatch):
+    """AirShow is installed and new enough; its stream file is a temp path."""
+    monkeypatch.setattr(srt_sink, "airshow_usable", lambda: True)
+    monkeypatch.setattr(srt_sink, "AIRSHOW_STREAM_FILE", tmp_path / "airshow-stream.json")
+    return tmp_path / "airshow-stream.json"
+
+
+def _stream_file(path):
+    import json
+    return json.loads(path.read_text())["stream"]
+
+
+@pytest.mark.parametrize("version, expected", [
+    ("0.2.0+fiforms2", (0, 2, 0)), ("1:0.10.1-3", (0, 10, 1)), ("0.1.0+fiforms2", (0, 1, 0)), ("", (0,)), ("junk", (0,)),
+])
+def test_parse_version(version, expected):
+    assert srt_sink._parse_version(version) == expected
+    assert (expected >= srt_sink.AIRSHOW_MIN_VERSION) == (version.startswith(("0.2", "1:0.10")))
+
+
+def test_airshow_is_the_default_engine_when_usable(airshow_on):
+    assert srt_sink.read_config()["receiver_engine"] == "airshow"
+    assert srt_sink.use_airshow()
+
+
+def test_legacy_when_airshow_unusable(monkeypatch):
+    monkeypatch.setattr(srt_sink, "airshow_usable", lambda: False)
+    assert not srt_sink.use_airshow()
+
+
+def test_legacy_when_chosen(airshow_on):
+    srt_sink.update_settings({"receiver_engine": "legacy"})
+    assert not srt_sink.use_airshow()
+    srt_sink.set_local_enabled(True)
+    assert srt_sink.airshow_stream_settings() is None
+    assert _stream_file(airshow_on) == {}
+
+
+def test_rejects_unknown_engine():
+    with pytest.raises(srt_sink.SrtSinkConfigError):
+        srt_sink.update_settings({"receiver_engine": "gstreamer"})
+
+
+def test_multicast_needs_an_airshow_that_can_join_groups(airshow_on, monkeypatch):
+    srt_sink.update_settings({
+        "mode": "rist_multicast", "multicast_group": "239.1.2.3", "multicast_passphrase": "MulticastPass1",
+    })
+    srt_sink.set_local_enabled(True)
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: False)
+    assert not srt_sink.use_airshow()
+    assert srt_sink.airshow_stream_settings() is None
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: True)
+    assert srt_sink.use_airshow()
+
+
+def test_rist_multicast_settings(airshow_on, monkeypatch):
+    monkeypatch.setattr(srt_sink, "airshow_multicast_usable", lambda: True)
+    srt_sink.update_settings({
+        "mode": "rist_multicast", "multicast_group": "239.1.2.3", "multicast_port": 5004,
+        "multicast_passphrase": "MulticastPass1", "rist_encryption_bits": 256, "rist_buffer_ms": 300,
+        "enabled": True,
+    })
+    assert _stream_file(airshow_on) == {
+        "ristListenPort": 5004, "ristMulticastGroup": "239.1.2.3", "ristSecret": "MulticastPass1",
+        "ristMulticastSources": "0.0.0.0/0", "ristProfile": "main", "ristAesType": 256, "ristLatency": 300,
+    }
+
+
+def test_airshow_multicast_probe_reads_the_binary(tmp_path, monkeypatch):
+    binary = tmp_path / "airshow"
+    monkeypatch.setattr(srt_sink, "AIRSHOW", str(binary))
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF stream/ristListenPort")
+    assert not srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF stream/ristMulticastGroup\x00")
+    assert srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF " + "stream/ristMulticastGroup".encode("utf-16-le"))  # a release build
+    assert srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+    binary.unlink()
+    assert not srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
+
+
+def test_srt_listener_settings(airshow_on):
+    srt_sink.update_settings({"srt_latency_ms": 90, "passphrase": "SrtPassphrase1", "enabled": True})
+    assert _stream_file(airshow_on) == {
+        "srtListenPort": 7002, "srtPassphrase": "SrtPassphrase1", "srtKeyLength": 16, "srtLatency": 90,
+    }
+
+
+def test_rist_unicast_settings(airshow_on):
+    srt_sink.update_settings({
+        "mode": "rist_unicast", "passphrase": "RistPassphrase1", "rist_buffer_ms": 200,
+        "rist_encryption_bits": 256, "enabled": True,
+    })
+    assert _stream_file(airshow_on) == {
+        "ristListenPort": 5000, "ristSecret": "RistPassphrase1", "ristProfile": "main",
+        "ristAesType": 256, "ristLatency": 200,
+    }
+
+
+def test_rist_caller_settings(airshow_on):
+    srt_sink.update_settings({
+        "mode": "rist_caller", "sender_host": "obs-pc.local", "sender_port": 5002,
+        "sender_passphrase": "SenderPass01", "enabled": True,
+    })
+    settings = _stream_file(airshow_on)
+    assert settings["ristUrl"] == "rist://obs-pc.local:5002"
+    assert settings["ristSecret"] == "SenderPass01"
+    assert "ristListenPort" not in settings
+
+
+def test_nothing_listens_while_disabled_or_force_disabled(airshow_on):
+    srt_sink.update_settings({"enabled": True})
+    assert _stream_file(airshow_on) != {}
+    srt_sink.set_server_allows(False)
+    assert _stream_file(airshow_on) == {}
+    srt_sink.set_server_allows(True)
+    srt_sink.set_local_enabled(False)
+    assert _stream_file(airshow_on) == {}
+
+
+def test_changing_engine_republishes(airshow_on):
+    srt_sink.update_settings({"enabled": True})
+    srt_sink.update_settings({"receiver_engine": "legacy"})
+    assert _stream_file(airshow_on) == {}
+    srt_sink.update_settings({"receiver_engine": "airshow"})
+    assert _stream_file(airshow_on)["srtListenPort"] == 7002
+
+
+def test_stream_file_is_private_and_only_rewritten_on_change(airshow_on):
+    srt_sink.update_settings({"enabled": True})
+    assert oct(airshow_on.stat().st_mode & 0o777) == "0o640"
+    before = airshow_on.stat().st_mtime_ns
+    srt_sink.sync_airshow_stream()
+    assert airshow_on.stat().st_mtime_ns == before
+
+
+def test_rist_needs_no_ffmpeg_support_with_airshow(airshow_on, monkeypatch):
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: False)
+    srt_sink.update_settings({"mode": "rist_unicast", "passphrase": "RistPassphrase1", "enabled": True})
+    assert srt_sink.effective_enabled()
+    srt_sink.update_settings({"receiver_engine": "legacy"})
+    assert not srt_sink.effective_enabled()
+    with pytest.raises(srt_sink.SrtSinkConfigError):
+        srt_sink.update_settings({"mode": "rist_caller"})
+
+
+def test_engine_and_mode_may_change_together(airshow_on, monkeypatch):
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: False)
+    srt_sink.update_settings({"receiver_engine": "legacy"})
+    srt_sink.update_settings({"receiver_engine": "airshow", "mode": "rist_unicast"})
+    assert srt_sink.read_config()["mode"] == "rist_unicast"
+
+
+def test_bridge_leaves_configured_listener_to_airshow(airshow_on):
+    """The bridge's ffmpeg must not also bind the port AirShow listens on."""
+    import asyncio
+    from products.slideannouncer import srt_stream_bridge
+
+    srt_sink.update_settings({"enabled": True})
+    launched = []
+
+    async def run():
+        async def fake_exec(*cmd, **kw):
+            launched.append(cmd)
+            raise asyncio.CancelledError
+
+        orig = asyncio.create_subprocess_exec
+        asyncio.create_subprocess_exec = fake_exec
+        try:
+            await asyncio.wait_for(srt_stream_bridge.run_forever(), 0.3)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+        finally:
+            asyncio.create_subprocess_exec = orig
+
+    asyncio.run(run())
+    assert launched == []

@@ -10,7 +10,7 @@ reference is `docs/session-hooks.md` in that repo, installed on the device as
 **Status:** tested on a Raspberry Pi 4B and working: AirShow mode, background
 mode, casting, approvals and quit keys. (`0.4.7_0.3.0` is the image version,
 platform_product. The AirShow release itself is whatever `image/debs.lock` pins,
-currently `v0.1.0+fiforms2`.) AirShow was also tested earlier on a separate
+currently `v0.2.0+fiforms4`.) AirShow was also tested earlier on a separate
 throwaway Pi image: see *What the handoff tested* below. *To verify on hardware*
 is the checklist to rerun after changes to the units, wrapper or AirShow
 version.
@@ -108,8 +108,10 @@ to apply it.
 
 AirShow's Wi-Fi Direct listening (200 ms of every 2 s, off channel on the Pi's
 single radio) costs an SRT/RIST stream or a Revelation presentation dropped and
-late packets. AirShow can't turn that off while running, so background mirroring
-stops AirShow while either one is on screen:
+late packets. (A stream AirShow itself receives is unaffected: AirShow pauses
+the listening while any session is on screen. The hold concerns streams the
+browser player receives, and presentations.) AirShow can't turn that off while
+running, so background mirroring stops AirShow while either one is on screen:
 
 - **Signals.** The local app (`backend/airshow.py`, `run_hold_monitor`) checks
   every second for `srt_stream_bridge.is_playing()` (that covers RIST pushes
@@ -131,6 +133,67 @@ stops AirShow while either one is on screen:
 - **On screen.** Settings → Features → Screen Mirroring shows "Paused: …" with
   the reason. AirShow mode (attended) isn't affected: starting it is a
   deliberate choice.
+
+## LAN video receiver (SRT / RIST)
+
+From AirShow 0.2.0 the LAN video receiver (Settings → Features → LAN Video
+Receiver) can use AirShow instead of the browser player. AirShow decodes the
+stream with GStreamer straight to the screen, which adds far less delay than
+remuxing to fragmented MP4 for the kiosk page. Settings → LAN Video Receiver →
+**Receiver** chooses (the choice appears only when the installed AirShow is new
+enough; `srt_sink.airshow_usable()` checks the `dpkg` version):
+
+| | AirShow (default) | Browser (legacy) |
+|---|---|---|
+| Does the work | AirShow, behind the kiosk | `srt_stream_bridge.py` (ffmpeg → WebSocket → MSE in Chromium) |
+| Slideshow while it plays | stopped, like a cast; back about 5 s + Chromium start after | keeps running; video is an element in the page |
+| Modes | SRT listener, RIST unicast listener, RIST unicast caller, RIST multicast | all four |
+| Debug overlay | no (AirShow has its own HUD) | yes |
+
+RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms4 qualifies; `ristMulticastGroup`;
+`srt_sink.airshow_multicast_usable()` looks for the setting's name in the
+binary, since the version number alone doesn't separate fiforms1 from
+fiforms2). On an older AirShow that mode uses the browser player. It stays
+Main Profile with the passphrase, as on the browser path. AirShow won't show an
+unlisted multicast sender without a prompt, and nobody is there to answer one, so
+`ristMulticastSources` is set to `0.0.0.0/0`: the passphrase is the credential,
+and a sender without it shows nothing. A Revelation master's `rist-screen` push
+still uses the browser player: that connection is created while the kiosk page
+is running, and AirShow only reads its settings at start. With AirShow selected,
+the bridge therefore only handles those pushes and never binds the configured
+port.
+
+**Hardware decode.** AirShow's V4L2 H.264 decode is opt-in
+(`AIRSHOW_V4L2_DECODE=1`). The session wrapper sets it whenever the device has
+the Pi's `bcm2835-codec-decode` node (Pi 4 and older; a Pi 5 has no H.264
+decoder), unless the environment already sets it. fiforms4 renders the decoder's
+I420 on the GPU, so a Pi 4B receives 1080p30 at 10 Mbps for roughly 55-80% of one
+core (software decode was about 290%). Measured on hardware with all four modes.
+
+**How the settings reach AirShow.** AirShow has no flags for streams, only the
+`[stream]` section of its settings file. `backend/srt_sink.py` derives the keys
+from the receiver settings (`airshow_stream_settings()`) and keeps them in
+`/data/status/airshow-stream.json` (private: it holds the passphrase),
+rewriting it on every settings change, including ones that arrive from the web
+UI, and on the bridge's poll. The session wrapper reads that file once a
+second, and when what's wanted changes it writes the `[stream]` section into
+`/data/airshow/AirShow/AirShow.conf` and restarts AirShow, and Chromium above
+it, but only when no one is casting. Nothing else in that file is touched.
+
+**One AirShow, two reasons to run.** In background mode AirShow runs when
+background mirroring is on *or* a stream receiver is configured. With only the
+stream receiver it runs `--policy closed`: no mirroring protocol is advertised,
+nothing listens but the stream port, and there is no Wi-Fi Direct beacon (so the
+Pause-for-streams hold below doesn't apply to it). The wrapper now always
+supervises Chromium instead of exec'ing it (unless AirShow isn't installed), so
+a setting turned on later is picked up without a kiosk restart.
+
+The AirShow session hook runs for streams too (`AIRSHOW_PROTOCOL` is `SRT` or
+`RIST`), at the first decoded frame, so Chromium stops and starts exactly as for
+a cast and the update hold sees `airshow_casting`.
+
+AirShow serves one stream sender at a time; a second SRT/RIST sender is refused
+while one is connected.
 
 ## What to expect when casting
 
@@ -335,3 +398,10 @@ spaces. Names and identifiers come from the senders, so treat them as untrusted.
 - Approving a new Windows sender in AirShow mode with the remote fits inside
   Windows' short approval window.
 - The hook's casting flag survives AirShow's 5 s `end` delay without flicker.
+- LAN video receiver on AirShow (needs AirShow 0.2.0 in `image/debs.lock`): SRT
+  listener, RIST unicast listener, unicast caller and multicast (wired) each play from OBS or
+  ffmpeg with the slideshow stopped and returning after; picture, audio, CPU
+  and decoder choice on a Pi 4B (software or v4l2 decode, 1080p vs
+  `maxResolution`), latency against the browser player; changing the passphrase
+  or mode while idle restarts AirShow within a few seconds; switching Receiver
+  to Browser restores the old path.

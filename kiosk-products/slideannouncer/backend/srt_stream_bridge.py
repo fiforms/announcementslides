@@ -948,7 +948,11 @@ async def run_forever():
             # A master's pushed stream (rist-screen) takes over from the
             # configured listener while it lasts; its removal is "stop".
             push = srt_sink.read_rist_push()
-            enabled = push is not None or srt_sink.effective_enabled(config)
+            # With AirShow as the receiver, it owns the configured listener
+            # (same UDP port): only a master's push is left for this bridge.
+            srt_sink.sync_airshow_stream()
+            configured = srt_sink.effective_enabled(config) and not srt_sink.use_airshow(config)
+            enabled = push is not None or configured
             if enabled != was_enabled:
                 print(f"[srt-stream-bridge] effective_enabled={enabled}", flush=True)
                 was_enabled = enabled
