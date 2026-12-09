@@ -10,9 +10,23 @@ const props = defineProps({
     dimmed: { type: Boolean, default: false },
     autoTag: { type: Boolean, default: false },
     showEdit: { type: Boolean, default: false },
+    // The show's delay (seconds). When given, the row offers an own-time field
+    // for this slide (empty = the show's delay); only rows inside a show do.
+    showDelay: { type: Number, default: null },
 });
 
-defineEmits(['dragstart', 'dragend', 'edit', 'open']);
+const emit = defineEmits(['dragstart', 'dragend', 'edit', 'open', 'delay']);
+
+function onDelayChange(event) {
+    const raw = event.target.value.trim();
+    const n = Math.round(Number(raw));
+    if (raw === '') return emit('delay', null);
+    if (!Number.isFinite(n) || n < 1) {
+        event.target.value = props.slide.delay_seconds ?? '';
+        return;
+    }
+    emit('delay', n);
+}
 
 const showValidationDetails = ref(false);
 </script>
@@ -60,6 +74,17 @@ const showValidationDetails = ref(false);
                     <path d="M13.586 3.586a2 2 0 1 1 2.828 2.828l-9 9a2 2 0 0 1-.878.507l-3 .824a.5.5 0 0 1-.615-.615l.824-3a2 2 0 0 1 .507-.878l9-9Z" />
                 </svg>
             </button>
+            <label v-if="showDelay !== null" @click.stop :title="$t('show_manage.slide_delay_label')"
+                class="flex flex-shrink-0 items-center gap-1 text-xs text-gray-500">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-3.5 w-3.5" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-13a.75.75 0 00-1.5 0v5c0 .2.08.39.22.53l3 3a.75.75 0 101.06-1.06l-2.78-2.78V5z" clip-rule="evenodd" />
+                </svg>
+                <input type="number" min="1" max="3600" step="1" :value="slide.delay_seconds ?? ''"
+                    :placeholder="$t('show_manage.slide_delay_placeholder', { n: showDelay })"
+                    :aria-label="$t('show_manage.slide_delay_label')" @change="onDelayChange"
+                    class="w-16 rounded border-gray-300 px-1.5 py-0.5 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                    :class="slide.delay_seconds ? 'border-indigo-400 bg-indigo-50' : ''" />
+            </label>
             <slot name="extra" />
         </div>
 

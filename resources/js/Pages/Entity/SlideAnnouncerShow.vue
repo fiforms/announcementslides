@@ -15,14 +15,13 @@ const props = defineProps({
     languages: { type: Array, default: () => [] },
 });
 
-// interval_seconds also lives in the same `settings` JSON blob the raw
-// textarea edits (Slideshow.vue's DEFAULT_INTERVAL_SECONDS is 10) — pulled
-// out into its own field since "how fast do slides switch" is common enough
-// to deserve a real control instead of hand-editing JSON. settings_pin is
-// the on-device Settings PIN gate (4-6 digits, optional) — same treatment.
+// settings_pin is the on-device Settings PIN gate (4-6 digits, optional),
+// pulled out of the `settings` JSON blob the raw textarea edits so it gets a
+// real control. Slide timing is no longer a device setting: it belongs to each
+// show (and slide) — a stale interval_seconds is dropped here and on save.
 // stream_timeout_hours: the kiosk stops a live channel / YouTube background
 // after this long with no remote activity (Slideshow.vue; default 5, 0 = never).
-const { interval_seconds, settings_pin, stream_timeout_hours, ...otherSettings } = props.device.settings ?? {};
+const { interval_seconds: _legacyInterval, settings_pin, stream_timeout_hours, ...otherSettings } = props.device.settings ?? {};
 
 // LAN Video Receiver settings, as last reported by the device (or a web
 // edit it hasn't applied yet) — synced both ways by revision, see
@@ -48,7 +47,6 @@ const form = useForm({
     rx_srt_latency_ms: receiver.srt_latency_ms ?? 120,
     rx_rist_buffer_ms: receiver.rist_buffer_ms ?? 500,
     rx_encryption_bits: receiver.rist_encryption_bits ?? 128,
-    interval_seconds: interval_seconds ?? 10,
     stream_timeout_hours: stream_timeout_hours ?? 5,
     settings_pin: settings_pin ?? '',
     settings_text: JSON.stringify(otherSettings, null, 2),
@@ -123,7 +121,6 @@ function submit() {
         },
         settings: {
             ...settings,
-            interval_seconds: Number(data.interval_seconds),
             stream_timeout_hours: Number(data.stream_timeout_hours) || 0,
             settings_pin: data.settings_pin || null,
         },
@@ -313,13 +310,6 @@ function copyConnectUrl() {
                             {{ $t('slide_announcers.auto_update') }}
                         </label>
                     </div>
-                </div>
-
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('slide_announcers.slide_duration') }}</label>
-                    <input v-model.number="form.interval_seconds" type="number" min="1" step="1" required
-                        class="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" />
-                    <p class="mt-1 text-xs text-gray-500">{{ $t('slide_announcers.slide_duration_help') }}</p>
                 </div>
 
                 <div>

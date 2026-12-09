@@ -42,14 +42,12 @@ class PlayLinkController extends Controller
                     'title' => $link->title,
                     'show_id' => $link->show_id,
                     'language_id' => $link->language_id,
-                    'delay_seconds' => $link->delay_seconds,
                     'url' => $link->url(),
                     'last_used_at' => $link->last_used_at?->toIso8601String(),
                     'created_at' => $link->created_at->toIso8601String(),
                 ]),
             'shows' => Show::where('entity_id', $entityId)->orderByDesc('is_main')->orderBy('name')->get(['id', 'name', 'is_main']),
             'languages' => Language::orderBy('name')->get(['id', 'abbreviation', 'name', 'native_name']),
-            'defaultDelaySeconds' => $request->user()->slideDelaySeconds(),
         ]);
     }
 
@@ -97,7 +95,6 @@ class PlayLinkController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'show_id' => ['nullable', Rule::exists('shows', 'id')->where('entity_id', $entityId)->whereNull('deleted_at')],
             'language_id' => ['nullable', 'exists:languages,id'],
-            'delay_seconds' => ['required', 'integer', 'min:1', 'max:600'],
         ]);
     }
 }

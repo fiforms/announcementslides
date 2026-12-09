@@ -45,7 +45,7 @@ class PlayLinkTest extends TestCase
     private function link(array $attrs = []): PlayLink
     {
         return PlayLink::create([
-            'entity_id' => $this->entity->id, 'title' => 'Hallway TV', 'delay_seconds' => 20, ...$attrs,
+            'entity_id' => $this->entity->id, 'title' => 'Hallway TV', ...$attrs,
         ]);
     }
 
@@ -60,7 +60,9 @@ class PlayLinkTest extends TestCase
 
     public function test_guest_plays_entity_slides_with_link_settings(): void
     {
-        $this->localSlide($this->entity->mainShow());
+        $main = $this->entity->mainShow();
+        $main->update(['delay_seconds' => 20]);
+        $this->localSlide($main);
         $link = $this->link();
 
         $this->get(route('play.show', $link->token))
@@ -102,15 +104,14 @@ class PlayLinkTest extends TestCase
         $q = ['entity_id' => $this->entity->id];
 
         $this->actingAs($this->leader)
-            ->post(route('play-links.store', $q), ['title' => 'Aunt Betty', 'delay_seconds' => 15])
+            ->post(route('play-links.store', $q), ['title' => 'Aunt Betty'])
             ->assertRedirect();
         $link = PlayLink::firstWhere('title', 'Aunt Betty');
-        $this->assertSame(15, $link->delay_seconds);
 
         $this->actingAs($this->leader)
-            ->patch(route('play-links.update', ['playLink' => $link->id] + $q), ['title' => 'Betty', 'delay_seconds' => 30])
+            ->patch(route('play-links.update', ['playLink' => $link->id] + $q), ['title' => 'Betty'])
             ->assertRedirect();
-        $this->assertSame(30, $link->fresh()->delay_seconds);
+        $this->assertSame('Betty', $link->fresh()->title);
 
         $this->actingAs($this->leader)
             ->delete(route('play-links.destroy', ['playLink' => $link->id] + $q))
@@ -125,10 +126,10 @@ class PlayLinkTest extends TestCase
         $q = ['entity_id' => $this->entity->id];
 
         $this->actingAs($this->leader)
-            ->post(route('play-links.store', $q), ['title' => '', 'delay_seconds' => 12])
+            ->post(route('play-links.store', $q), ['title' => ''])
             ->assertSessionHasErrors('title');
         $this->actingAs($this->leader)
-            ->post(route('play-links.store', $q), ['title' => 'X', 'delay_seconds' => 12, 'show_id' => $foreign->id])
+            ->post(route('play-links.store', $q), ['title' => 'X', 'show_id' => $foreign->id])
             ->assertSessionHasErrors('show_id');
     }
 

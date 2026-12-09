@@ -37,6 +37,7 @@ class PromoShowController extends Controller
                     'id'          => $t->id,
                     'name'        => $t->name,
                     'play_mode'   => $t->play_mode,
+                    'delay_seconds' => $t->delay_seconds,
                     'sites_count' => $t->shows_count,
                     'creator'     => $t->creator?->only('id', 'name'),
                     'created_at'  => $t->created_at->toIso8601String(),
@@ -80,6 +81,7 @@ class PromoShowController extends Controller
         $data = $request->validate([
             'name' => 'sometimes|required|string|max:255',
             'play_mode' => ['sometimes', Rule::in(Show::PLAY_MODES)],
+            'delay_seconds' => ['sometimes', 'integer', 'min:'.Show::MIN_DELAY_SECONDS, 'max:'.Show::MAX_DELAY_SECONDS],
         ]);
 
         DB::transaction(function () use ($promo, $data) {
@@ -89,6 +91,10 @@ class PromoShowController extends Controller
             // Like the name, a copy a leader switched to another mode keeps theirs.
             if (isset($data['play_mode'])) {
                 $promo->shows()->where('play_mode', $promo->play_mode)->update(['play_mode' => $data['play_mode']]);
+            }
+            // Same for the delay: a church that set its own pace keeps it.
+            if (isset($data['delay_seconds'])) {
+                $promo->shows()->where('delay_seconds', $promo->delay_seconds)->update(['delay_seconds' => $data['delay_seconds']]);
             }
             $promo->update($data);
         });

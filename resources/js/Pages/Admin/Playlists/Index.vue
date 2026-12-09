@@ -49,6 +49,15 @@ function setPlayMode(promo, play_mode) {
     router.patch(route('admin.playlists.update', promo.id), { play_mode }, { preserveScroll: true });
 }
 
+function setDelay(promo, event) {
+    const delay_seconds = Math.round(Number(event.target.value));
+    if (!Number.isFinite(delay_seconds) || delay_seconds < 1) {
+        event.target.value = promo.delay_seconds;
+        return;
+    }
+    router.patch(route('admin.playlists.update', promo.id), { delay_seconds }, { preserveScroll: true });
+}
+
 function destroy(promo) {
     if (confirm(`Delete "${promo.name}" from all ${promo.sites_count} site(s)? Its slides are kept.`)) {
         router.delete(route('admin.playlists.destroy', promo.id), { preserveScroll: true });
@@ -124,6 +133,13 @@ function slideState(slide) {
                                 <option value="sequence">Sequence</option>
                                 <option value="menu">Menu (pick one)</option>
                             </select>
+                        </label>
+                        <label class="flex items-center gap-1.5 text-xs text-gray-600"
+                            title="Seconds each slide stays on screen. Churches that haven't set their own pace for their copy follow this.">
+                            Seconds per slide
+                            <input type="number" min="1" max="3600" step="1" :value="promo.delay_seconds" :key="promo.id + '-' + promo.delay_seconds"
+                                @change="setDelay(promo, $event)"
+                                class="w-20 rounded-md border-gray-300 py-1 px-2 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500" />
                         </label>
                         <Link :href="route('admin.playlists.upload', promo.id)"
                             class="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 transition-colors">

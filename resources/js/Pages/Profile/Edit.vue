@@ -5,7 +5,6 @@ import DeleteUserForm from './Partials/DeleteUserForm.vue';
 import ManageEntitySubscriptions from './Partials/ManageEntitySubscriptions.vue';
 import NearbyRadiusForm from './Partials/NearbyRadiusForm.vue';
 import NotificationPreferencesForm from './Partials/NotificationPreferencesForm.vue';
-import SlideDelayForm from './Partials/SlideDelayForm.vue';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm.vue';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm.vue';
 import { Head } from '@inertiajs/vue3';
@@ -31,10 +30,6 @@ defineProps({
     nearbyRadiusMiles: {
         type: Number,
         default: 50,
-    },
-    slideDelaySeconds: {
-        type: Number,
-        default: 12,
     },
     notificationPreferences: {
         type: Object,
@@ -78,13 +73,6 @@ defineProps({
                 <div class="bg-white p-4 shadow sm:rounded-lg sm:p-8">
                     <NearbyRadiusForm
                         :nearby-radius-miles="nearbyRadiusMiles"
-                        class="max-w-xl"
-                    />
-                </div>
-
-                <div class="bg-white p-4 shadow sm:rounded-lg sm:p-8">
-                    <SlideDelayForm
-                        :slide-delay-seconds="slideDelaySeconds"
                         class="max-w-xl"
                     />
                 </div>

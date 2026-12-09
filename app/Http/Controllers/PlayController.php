@@ -69,7 +69,7 @@ class PlayController extends Controller
 
         return [
             'title' => $link->title,
-            'delaySeconds' => $link->delay_seconds,
+            'delaySeconds' => $show->delay_seconds,
             'playMode' => $show->play_mode,
             'slides' => $slides,
             'frame' => app(ShowFrame::class)->forPlayer($show, $link->token),
@@ -97,6 +97,7 @@ class PlayController extends Controller
             'mime_type' => $slide->mime_type,
             'video_muted' => $slide->video_muted,
             'video_playback_mode' => $slide->video_playback_mode,
+            'delay_seconds' => $slide->showDelaySeconds(),
             'file_url' => $slide->file_url,
             'overlay_url' => $slide->overlay_url,
             'overlay_widgets' => $widgets,

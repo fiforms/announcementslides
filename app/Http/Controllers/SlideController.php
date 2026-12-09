@@ -139,6 +139,7 @@ class SlideController extends Controller
             'revelationLinkMediaBytes' => (int) config('slides.revelation_link_media_bytes'),
             'promoToken' => $promo?->token,
             'playMode' => $promo?->play_mode ?? $selectedShow?->play_mode ?? 'sequence',
+            'delaySeconds' => (int) ($promo?->delay_seconds ?? $selectedShow?->delay_seconds ?? config('slides.slide_delay_seconds')),
             'playTitle' => $promo?->name ?? $selectedShow?->name,
             'frame' => $frame,
             'availableShows' => $availableShows,
@@ -425,7 +426,7 @@ class SlideController extends Controller
             ? WidgetLocation::for($show->entity)
             : WidgetLocation::forRequest($request);
 
-        $tmpFile = $builder->build($slides, $title, $location, $request->user()?->slideDelaySeconds());
+        $tmpFile = $builder->build($slides, $title, $location, $show?->delay_seconds);
 
         // "Main Show" -> main_show.revel; non-letters/digits collapse to underscores.
         $slug = trim(preg_replace('/[^\p{L}\p{N}]+/u', '_', mb_strtolower($title)), '_') ?: 'announcement_slides';
@@ -669,6 +670,8 @@ class SlideController extends Controller
             'text_description'  => $slide->text_description,
             'link'              => $slide->link,
             'video_playback_mode' => $slide->video_playback_mode,
+            // This slide's own time within the viewed show (null = the show's delay).
+            'delay_seconds'     => $slide->showDelaySeconds(),
             'mime_type'         => $slide->mime_type,
             'video_muted'       => $slide->video_muted,
             'file_url'          => $slide->file_url,

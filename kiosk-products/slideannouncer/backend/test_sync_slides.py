@@ -192,3 +192,26 @@ def test_a_failed_still_download_is_retried_not_mistaken_for_cached(monkeypatch,
 
     assert any("thumbs/new.jpg" in p for p in attempts)
     assert (isolated / "media" / "1-thumb.jpg").read_bytes() == b"new"
+
+
+def test_slide_timing_is_per_show_even_when_a_slide_sits_in_several_shows(monkeypatch):
+    shared = slide(5, file_url=f"{SERVER}/storage/slides/s.jpg", mime_type="image/jpeg")
+
+    def handler(request):
+        if request.url.path.endswith("/shows"):
+            return httpx.Response(200, json={"shows": [
+                {"id": "1", "name": "Welcome", "is_main": False, "delay_seconds": 10, "frame": None,
+                 "slides": [{**shared, "delay_seconds": 60}, slide(6, overlay_url=f"{SERVER}/o.svg", overlay_mime_type="image/svg+xml", overlay_media_id=1)]},
+                {"id": "2", "name": "Other", "is_main": False, "delay_seconds": 25, "frame": None,
+                 "slides": [{**shared, "delay_seconds": None}]},
+            ], "widgets": [], "location": None, "settings": {}})
+        return httpx.Response(200, content=b"x")
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: REAL_ASYNC_CLIENT(transport=httpx.MockTransport(handler), **kw))
+    asyncio.run(sync.sync_once())
+    by_name = {s["name"]: s for s in sync.read_shows()}
+
+    assert by_name["Welcome"]["delay_seconds"] == 10
+    assert [s["delay_seconds"] for s in by_name["Welcome"]["slides"]] == [60, None]
+    assert by_name["Other"]["delay_seconds"] == 25
+    assert [s["delay_seconds"] for s in by_name["Other"]["slides"]] == [None], "the first show's override must not leak into the second"

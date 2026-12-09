@@ -574,6 +574,10 @@
         "play_mode_sequence": "Secuencia: en orden, en bucle",
         "play_mode_menu": "Menú: elegir una de una cuadrícula",
         "play_mode_hint": "En un menú, se elige una diapositiva de una cuadrícula; se reproduce una vez y se queda en el último cuadro, y «Atrás» vuelve a la cuadrícula. Ideal para una serie de videos numerados. Los programas con video de fondo omiten las diapositivas de video.",
+        "delay": "Segundos por diapositiva",
+        "delay_hint": "Cuánto tiempo permanece cada diapositiva en pantalla antes de la siguiente. Una diapositiva puede tener su propio tiempo (el campo con cronómetro en su fila). Se aplica a la presentación web, los enlaces compartidos y los Slide Announcers.",
+        "slide_delay_label": "Tiempo propio de esta diapositiva (segundos). Déjelo vacío para usar el tiempo del programa.",
+        "slide_delay_placeholder": "{n}s",
         "always_on_main": "(siempre activado en el principal)",
         "available_slides": "Diapositivas disponibles",
         "unused_slides": "Diapositivas sin usar",
@@ -781,8 +785,6 @@
         "language_help": "Filtra qué diapositivas de cada idioma se sincronizan con este dispositivo y define el idioma de su pantalla. Déjalo sin definir para usar el idioma configurado en el propio dispositivo antes de vincularlo.",
         "update_channel": "Canal de actualización",
         "auto_update": "Instalar actualizaciones automáticamente",
-        "slide_duration": "Duración de cada diapositiva (segundos)",
-        "slide_duration_help": "Cuánto tiempo permanece cada diapositiva en pantalla antes de pasar a la siguiente.",
         "stream_timeout": "Detener transmisiones en vivo tras (horas sin uso)",
         "stream_timeout_help": "Un canal en vivo o un fondo de YouTube se detiene tras estas horas sin pulsar ningún botón del control remoto, para no transmitir toda la semana a un edificio vacío. Cualquier botón lo reanuda. 0 = no detener nunca.",
         "srt_latency": "Latencia SRT",
@@ -965,7 +967,6 @@
         "show_main": "Presentación principal (sigue la principal de la iglesia)",
         "field_language": "Idioma",
         "language_all": "Todos los idiomas",
-        "field_delay": "Segundos por diapositiva",
         "create": "Crear enlace",
         "save": "Guardar cambios",
         "cancel": "Cancelar",
@@ -977,8 +978,7 @@
         "copied": "¡Copiado!",
         "open": "Abrir",
         "revoke": "Revocar",
-        "revoke_confirm": "¿Revocar \"{title}\"? Las pantallas que usen este enlace dejarán de reproducir y el enlace no se puede restaurar.",
-        "seconds": "{n} s"
+        "revoke_confirm": "¿Revocar \"{title}\"? Las pantallas que usen este enlace dejarán de reproducir y el enlace no se puede restaurar."
     },
     "setup": {
         "title": "Configuración inicial",

@@ -10,7 +10,6 @@ const props = defineProps({
     links: { type: Array, default: () => [] },
     shows: { type: Array, default: () => [] },
     languages: { type: Array, default: () => [] },
-    defaultDelaySeconds: { type: Number, default: 12 },
 });
 
 const { t, locale } = useI18n();
@@ -22,7 +21,6 @@ const form = useForm({
     title: '',
     show_id: null,
     language_id: null,
-    delay_seconds: props.defaultDelaySeconds,
 });
 
 function reset() {
@@ -36,7 +34,6 @@ function edit(link) {
     form.title = link.title;
     form.show_id = link.show_id;
     form.language_id = link.language_id;
-    form.delay_seconds = link.delay_seconds;
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -128,12 +125,6 @@ function formatUsed(link) {
                         </select>
                         <p v-if="form.errors.language_id" class="mt-1 text-sm text-red-600">{{ form.errors.language_id }}</p>
                     </div>
-                    <div>
-                        <label for="pl-delay" class="block text-sm font-medium text-gray-700 mb-1">{{ $t('play_links.field_delay') }}</label>
-                        <input id="pl-delay" v-model.number="form.delay_seconds" type="number" min="1" max="600" step="1" required
-                            class="block w-32 rounded-lg border-gray-300 text-sm" />
-                        <p v-if="form.errors.delay_seconds" class="mt-1 text-sm text-red-600">{{ form.errors.delay_seconds }}</p>
-                    </div>
                 </div>
                 <div class="flex items-center gap-3">
                     <button type="submit" :disabled="form.processing"
@@ -154,7 +145,7 @@ function formatUsed(link) {
                         <div>
                             <p class="font-medium text-gray-900">{{ link.title }}</p>
                             <p class="text-sm text-gray-600">
-                                {{ showName(link) }} · {{ languageName(link) }} · {{ $t('play_links.seconds', { n: link.delay_seconds }) }}
+                                {{ showName(link) }} · {{ languageName(link) }}
                             </p>
                             <p class="text-xs text-gray-500">{{ $t('play_links.last_used') }}: {{ formatUsed(link) }}</p>
                         </div>

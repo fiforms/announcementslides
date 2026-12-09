@@ -226,8 +226,20 @@ class Slide extends Model
     {
         return $query->join('show_slides', 'show_slides.slide_id', '=', 'slides.id')
             ->where('show_slides.show_id', $showId)
-            ->select('slides.*', 'show_slides.sort_order as show_sort_order')
+            ->select('slides.*', 'show_slides.sort_order as show_sort_order', 'show_slides.delay_seconds as show_delay_seconds')
             ->orderBy('show_sort_order');
+    }
+
+    /**
+     * This slide's own delay within the show it was loaded through
+     * (scopeOrderedInShow), or null to use the show's delay. Also null when
+     * the slide wasn't loaded through a show.
+     */
+    public function showDelaySeconds(): ?int
+    {
+        $seconds = $this->getAttributes()['show_delay_seconds'] ?? null;
+
+        return $seconds === null ? null : (int) $seconds;
     }
 
     // ── Accessors ─────────────────────────────────────────────────────────────

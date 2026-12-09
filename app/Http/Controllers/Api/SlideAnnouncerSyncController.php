@@ -38,7 +38,7 @@ class SlideAnnouncerSyncController extends Controller
             ->map(fn (Slide $slide) => $this->slideEntry($slide));
 
         return response()->json([
-            'settings' => $device->settings ?? [],
+            'settings' => $this->settingsFor($device, $mainShow),
             'slides' => $slides,
         ]);
     }
@@ -60,6 +60,8 @@ class SlideAnnouncerSyncController extends Controller
             'is_main' => $show->is_main,
             // 'sequence' loops its slides; 'menu' is a grid to pick one from.
             'play_mode' => $show->play_mode,
+            // Seconds each slide holds; a slide's own `delay_seconds` overrides it.
+            'delay_seconds' => $show->delay_seconds,
             // The show's frame (background + overlay/widgets over every
             // slide), or null. With a background video, slides containing
             // videos aren't sent at all — never two videos at once.
@@ -87,12 +89,22 @@ class SlideAnnouncerSyncController extends Controller
             // This screen's location for widgets' api.location — its
             // church's, else the site default (App\Support\WidgetLocation).
             'location' => WidgetLocation::for($device->entity),
-            'settings' => $device->settings ?? [],
+            'settings' => $this->settingsFor($device, $device->entity->mainShow()),
             // Same push as the heartbeat response's — carried here too so a
             // web edit reaches the device within one sync (~60s) rather
             // than one heartbeat (5 min). See App\Support\SlideAnnouncerVideoReceiver.
             'srt_sink_config' => SlideAnnouncerVideoReceiver::push($device),
         ]);
+    }
+
+    /**
+     * Device settings as sent down. Slide timing no longer lives on the device:
+     * `interval_seconds` is the Main Show's delay, kept only so a kiosk build
+     * that predates per-show timing keeps pacing itself.
+     */
+    private function settingsFor($device, Show $mainShow): array
+    {
+        return array_merge($device->settings ?? [], ['interval_seconds' => $mainShow->delay_seconds]);
     }
 
     /**
@@ -140,6 +152,8 @@ class SlideAnnouncerSyncController extends Controller
             // shows only slides matching its own language (or untagged
             // ones, null) — see local-app/backend/main.py's slideshow().
             'language' => $slide->language?->abbreviation,
+            // This slide's own time in the show being synced (null = the show's).
+            'delay_seconds' => $slide->showDelaySeconds(),
             'file_url' => $slide->file_url,
             'thumbnail_url' => $slide->thumbnail_url,
             'mime_type' => $slide->mime_type,

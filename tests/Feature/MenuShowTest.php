@@ -86,7 +86,7 @@ class MenuShowTest extends TestCase
         $show = Show::create(['entity_id' => $entity->id, 'name' => 'Series', 'play_mode' => 'menu']);
         $this->slideIn($show, 'Week 17', $entity->id);
 
-        $link = PlayLink::create(['entity_id' => $entity->id, 'show_id' => $show->id, 'title' => 'TV', 'delay_seconds' => 10]);
+        $link = PlayLink::create(['entity_id' => $entity->id, 'show_id' => $show->id, 'title' => 'TV']);
         $this->get(route('play.show', $link->token))
             ->assertInertia(fn ($page) => $page->where('playMode', 'menu')->where('slides.0.title', 'Week 17'));
 
