@@ -94,9 +94,18 @@ function openSettings() {
 // first item ourselves whenever it opens.
 watch(menuOpen, (open) => {
   if (!open) return
-  openFolderKey.value = null
+  // Reopen in the folder the last show was picked from (easier to scan
+  // through channels); forget it if the folder no longer exists.
+  if (!openFolder.value) openFolderKey.value = null
   if (!features.loaded) loadFeatures().catch(() => {})
-  focusFirst()
+  if (openFolder.value) {
+    nextTick(() => {
+      const root = document.querySelector('.menu-overlay .folder-items')
+      ;(root?.querySelector('.list-item--active') ?? root?.querySelector('.list-item'))?.focus()
+    })
+  } else {
+    focusFirst()
+  }
 })
 
 // A folder emptied by a sync (shows renamed or removed) falls back to the top.
