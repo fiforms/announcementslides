@@ -99,6 +99,9 @@ CDP_PORT = 9222
 TRUST_POLL_SECONDS = 10.0
 RECONNECT_BACKOFF_SECONDS = 5.0
 HTTP_TIMEOUT_SECONDS = 10.0
+# Per-address timeout while probing several candidate addresses for a master;
+# a dead address (another adapter's) never answers.
+CANDIDATE_TIMEOUT_SECONDS = 4.0
 
 
 def log(message: str) -> None:
@@ -171,8 +174,87 @@ def read_peers() -> list[dict]:
     return [p for p in peers if p.get("peerProtocol") == PEER_PROTOCOL and p.get("peerPublicKey")]
 
 
+# Adapter names that are almost never the LAN a master is on: container/VM
+# bridges, VPN tunnels. Matched case-insensitively.
+VIRTUAL_INTERFACE_RE = re.compile(
+    r"^(docker|br-|veth|virbr|vboxnet|vmnet|tun|tap|wg|tailscale|zt|lxc|cni|flannel|podman)"
+    r"|vethernet|virtualbox|vmware|hyper-v|zerotier|openvpn|wireguard|vpn",
+    re.IGNORECASE,
+)
+
+
+def local_ipv4s() -> list[dict]:
+    """This device's own IPv4 addresses: {address, prefix, virtual}. Empty if
+    the adapter list can't be read (candidate ordering then just loses its
+    subnet preference)."""
+    try:
+        import ifaddr  # a zeroconf dependency, so always present on the image
+        out = []
+        for adapter in ifaddr.get_adapters():
+            for ip in adapter.ips:
+                if ip.is_IPv4 and not str(ip.ip).startswith("127."):
+                    out.append({
+                        "address": str(ip.ip),
+                        "prefix": int(ip.network_prefix),
+                        "virtual": bool(VIRTUAL_INTERFACE_RE.search(adapter.name or "")),
+                    })
+        return out
+    except Exception:  # noqa: BLE001 - never let adapter enumeration break connecting
+        return []
+
+
+def _is_ipv4(value) -> bool:
+    try:
+        return isinstance(value, str) and ipaddress.ip_address(value).version == 4
+    except ValueError:
+        return False
+
+
+def peer_host_candidates(addresses, hint_host=None, last_good=None, interfaces=None) -> list[str]:
+    """Ordered addresses to try for a master. A master advertises every adapter
+    it has (Docker, VPN, ...) in OS order, so the first one is often unreachable.
+    Order: the address that last verified, advertised addresses on a subnet we
+    share with a real (non-virtual) adapter, other advertised addresses,
+    link-local ones, then the pairing-time hostHint. Addresses this device owns
+    (e.g. a shared Docker bridge) and loopback are skipped from the advertised
+    set — they would reach ourselves."""
+    locals_ = local_ipv4s() if interfaces is None else interfaces
+    own = {l["address"] for l in locals_}
+    real = [l for l in locals_ if not l["virtual"] and not l["address"].startswith("169.254.")]
+
+    def usable(addr):
+        return _is_ipv4(addr) and not addr.startswith("127.") and addr not in own
+
+    def on_our_lan(addr):
+        return any(
+            ipaddress.ip_address(addr) in ipaddress.ip_network(f"{l['address']}/{l['prefix']}", strict=False)
+            for l in real
+        )
+
+    advertised = [a for a in (addresses or []) if usable(a)]
+    link_local = lambda a: a.startswith("169.254.")  # noqa: E731
+    ordered = [
+        last_good,
+        *[a for a in advertised if not link_local(a) and on_our_lan(a)],
+        *[a for a in advertised if not link_local(a) and not on_our_lan(a)],
+        *[a for a in advertised if link_local(a)],
+        hint_host,
+    ]
+    return list(dict.fromkeys(a for a in ordered if a))
+
+
+def socket_url_for(socket_url: str, host: str) -> str:
+    """The master's `socketUrl` is not covered by its signature, and it is
+    built from whatever LAN address the master believes it has (possibly a
+    Docker/VPN adapter). Keep its scheme and port but connect to the address
+    that actually proved to be the master."""
+    parts = urlsplit(str(socket_url or ""))
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    return urlunsplit((parts.scheme or "http", netloc, parts.path, parts.query, parts.fragment))
+
+
 class _DiscoveryListener(ServiceListener):
-    """Keeps a live instanceId -> (host, port) map, refreshed continuously —
+    """Keeps a live instanceId -> (addresses, port) map, refreshed continuously —
     the trust store's hostHint/pairingPortHint are only ever a fallback for
     a master this hasn't seen advertise since the daemon started."""
 
@@ -193,7 +275,7 @@ class _DiscoveryListener(ServiceListener):
             return
         with self.lock:
             self.by_instance_id[instance_id] = (
-                socket.inet_ntoa(info.addresses[0]),
+                [socket.inet_ntoa(a) for a in info.addresses if len(a) == 4],
                 int(txt.get("pairingPort") or info.port),
             )
 
@@ -495,13 +577,14 @@ class RepairNeeded(Exception):
     """The master rejected this follower in a way retrying can't fix."""
 
 
-def bootstrap_socket_info(host: str, port: int, own_instance_id: str, master_id: str, public_key_pem: str) -> dict | None:
+def bootstrap_socket_info(host: str, port: int, own_instance_id: str, master_id: str, public_key_pem: str,
+                          timeout: float = HTTP_TIMEOUT_SECONDS) -> dict | None:
     """Fetches a one-use nonce, signs a `socket-info` request with this
     follower's key, and verifies the master's signed socket details. Returns
     None on a transient failure; raises RepairNeeded when the master no
     longer trusts this follower."""
     base = f"http://{host}:{port}"
-    with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS) as client:
+    with httpx.Client(timeout=timeout) as client:
         resp = None
         for _ in range(2):  # a second pass only for an expired/forged nonce
             try:
@@ -540,21 +623,51 @@ def bootstrap_socket_info(host: str, port: int, own_instance_id: str, master_id:
     return info
 
 
+def locate_master(peer: dict, own_instance_id: str, discovery: _DiscoveryListener, last_good: str | None,
+                  bootstrap=bootstrap_socket_info, candidates_fn=peer_host_candidates):
+    """Tries each candidate address for the master in order and returns
+    (host, port, info) for the first whose signed socket-info verifies against
+    the pinned key, or None. A "not paired"/invalid-signature answer only
+    counts (RepairNeeded) if NO address verifies: another Revelation instance
+    at a stray address (shared Docker subnet, reused DHCP lease) says the same
+    thing, and must not un-pair us from the real master."""
+    instance_id = peer["instanceId"]
+    addresses, port = discovery.get(instance_id) or ([], peer["pairingPortHint"])
+    candidates = candidates_fn(addresses, peer.get("hostHint"), last_good)
+    if not candidates:
+        return None
+    timeout = CANDIDATE_TIMEOUT_SECONDS if len(candidates) > 1 else HTTP_TIMEOUT_SECONDS
+    revoked = None
+    for host in candidates:
+        try:
+            info = bootstrap(host, port, own_instance_id, instance_id, peer["peerPublicKey"], timeout=timeout)
+        except RepairNeeded as exc:
+            revoked = revoked or exc
+            log(f"{host}:{port} answered {exc} — trying other addresses")
+            continue
+        if info is not None:
+            return host, port, info
+    if revoked is not None:
+        raise revoked
+    return None
+
+
 def peer_worker(peer: dict, own_instance_id: str, discovery: _DiscoveryListener, connections: dict, stop_event: threading.Event) -> None:
     instance_id = peer["instanceId"]
+    last_good = None
     while not stop_event.is_set():
-        host, port = discovery.get(instance_id) or (peer["hostHint"], peer["pairingPortHint"])
-
         try:
-            info = bootstrap_socket_info(host, port, own_instance_id, instance_id, peer["peerPublicKey"])
+            located = locate_master(peer, own_instance_id, discovery, last_good)
         except RepairNeeded as exc:
             log(f"{peer['name']} ({instance_id}) rejected this follower ({exc}) — re-pair needed, not retrying")
             connections[instance_id] = {"connected": False, "lastSeen": None, "needsRepair": True}
             return
-        if info is None:
+        if located is None:
             connections[instance_id] = {"connected": False, "lastSeen": None}
             stop_event.wait(RECONNECT_BACKOFF_SECONDS)
             continue
+        host, port, info = located
+        last_good = host
 
         client = socketio.Client(reconnection=False)
 
@@ -575,7 +688,7 @@ def peer_worker(peer: dict, own_instance_id: str, discovery: _DiscoveryListener,
 
         try:
             client.connect(
-                info["socketUrl"],
+                socket_url_for(info["socketUrl"], host),
                 socketio_path=info["socketPath"].lstrip("/"),
                 auth={
                     "token": info["token"],

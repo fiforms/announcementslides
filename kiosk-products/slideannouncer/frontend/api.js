@@ -82,11 +82,11 @@ export const api = {
     }),
   revelationScan: () => request('/api/local/revelation/scan'),
   revelationStatus: () => request('/api/local/revelation/status'),
-  revelationPair: (host, port, pin) =>
+  revelationPair: (host, port, pin, instanceId = null, hostname = null) =>
     request('/api/local/revelation/pair', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, port, pin }),
+      body: JSON.stringify({ host, port, pin, instance_id: instanceId, hostname }),
     }),
   revelationUnpair: (instanceId) =>
     request('/api/local/revelation/unpair', {
