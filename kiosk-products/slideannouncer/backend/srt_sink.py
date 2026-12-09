@@ -304,10 +304,12 @@ def _parse_version(version: str) -> tuple[int, ...]:
 def airshow_multicast_usable() -> bool:
     """Whether this AirShow can join a RIST multicast group. 0.2.0+fiforms1 can
     stream but not do that, and the version number doesn't tell them apart, so
-    look for the setting's name in the binary. Cached like airshow_usable()."""
+    look for the setting's name in the binary (ASCII or UTF-16). Cached like airshow_usable()."""
     try:
         with open(AIRSHOW, "rb") as binary:
-            return b"ristMulticastGroup" in binary.read()
+            data = binary.read()
+        # Qt keeps string literals as UTF-16, which is all a release build has.
+        return b"ristMulticastGroup" in data or "ristMulticastGroup".encode("utf-16-le") in data
     except OSError:
         return False
 

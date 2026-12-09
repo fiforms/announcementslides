@@ -172,6 +172,9 @@ def test_airshow_multicast_probe_reads_the_binary(tmp_path, monkeypatch):
     binary.write_bytes(b"\x7fELF stream/ristMulticastGroup\x00")
     assert srt_sink.airshow_multicast_usable()
     srt_sink.airshow_multicast_usable.cache_clear()
+    binary.write_bytes(b"\x7fELF " + "stream/ristMulticastGroup".encode("utf-16-le"))  # a release build
+    assert srt_sink.airshow_multicast_usable()
+    srt_sink.airshow_multicast_usable.cache_clear()
     binary.unlink()
     assert not srt_sink.airshow_multicast_usable()
     srt_sink.airshow_multicast_usable.cache_clear()

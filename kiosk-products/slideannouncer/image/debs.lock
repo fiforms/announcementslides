@@ -2,4 +2,4 @@
 # "<url> <sha256>" per line. Update both together when bumping a version.
 #
 # AirShow screen mirroring receiver (docs/AIRSHOW.md), https://github.com/fiforms/AirShow
-https://github.com/fiforms/AirShow/releases/download/v0.1.0%2Bfiforms2/airshow_0.1.0%2Bfiforms2_arm64.deb 5884bfc79425089b9954d021219a2981f194f3e56c5857253fca7898029b19fd
+https://github.com/fiforms/AirShow/releases/download/v0.2.0%2Bfiforms3/airshow_0.2.0%2Bfiforms3_arm64.deb ae99174aca339fd2d3eeea49e49c5c34467ab3bd0f34d66f67947d9ea6b7513e

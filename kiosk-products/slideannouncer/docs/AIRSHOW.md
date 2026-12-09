@@ -10,7 +10,7 @@ reference is `docs/session-hooks.md` in that repo, installed on the device as
 **Status:** tested on a Raspberry Pi 4B and working: AirShow mode, background
 mode, casting, approvals and quit keys. (`0.4.7_0.3.0` is the image version,
 platform_product. The AirShow release itself is whatever `image/debs.lock` pins,
-currently `v0.1.0+fiforms2`.) AirShow was also tested earlier on a separate
+currently `v0.2.0+fiforms3`.) AirShow was also tested earlier on a separate
 throwaway Pi image: see *What the handoff tested* below. *To verify on hardware*
 is the checklist to rerun after changes to the units, wrapper or AirShow
 version.
@@ -150,7 +150,7 @@ enough; `srt_sink.airshow_usable()` checks the `dpkg` version):
 | Modes | SRT listener, RIST unicast listener, RIST unicast caller, RIST multicast | all four |
 | Debug overlay | no (AirShow has its own HUD) | yes |
 
-RIST multicast needs AirShow 0.2.0+fiforms2 or later (`ristMulticastGroup`;
+RIST multicast needs AirShow 0.2.0+fiforms2 or later (the pinned fiforms3 qualifies; `ristMulticastGroup`;
 `srt_sink.airshow_multicast_usable()` looks for the setting's name in the
 binary, since the version number alone doesn't separate fiforms1 from
 fiforms2). On an older AirShow that mode uses the browser player. It stays
