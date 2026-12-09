@@ -157,11 +157,22 @@ fiforms2). On an older AirShow that mode uses the browser player. It stays
 Main Profile with the passphrase, as on the browser path. AirShow won't show an
 unlisted multicast sender without a prompt, and nobody is there to answer one, so
 `ristMulticastSources` is set to `0.0.0.0/0`: the passphrase is the credential,
-and a sender without it shows nothing. A Revelation master's `rist-screen` push
-still uses the browser player: that connection is created while the kiosk page
-is running, and AirShow only reads its settings at start. With AirShow selected,
-the bridge therefore only handles those pushes and never binds the configured
-port.
+and a sender without it shows nothing. A Revelation master's `rist-screen` push (protocol 2.1) goes
+to AirShow too. There the master is the RIST listener and this device calls it,
+so `airshow_stream_settings()` turns the validated `/data/status/rist-push.json`
+into the same caller keys as the *RIST caller* mode (`ristUrl`, Main Profile,
+`ristSecret`/`ristAesType`, `ristLatency` from `latencyMs`, or the default buffer
+when that is 0). It takes precedence over the configured receiver while it
+lasts, and isn't gated by the local Settings toggle. The session wrapper then
+restarts AirShow with those keys within a couple of seconds, so the picture
+starts after that restart rather than instantly. When the master stops, the push
+file is removed, the keys revert, and the slideshow returns once the stream has
+ended (a stream on screen is always left to finish). The bridge keeps only the
+pushes AirShow can't take: the legacy engine selected, or a secret AirShow
+rejects (it accepts 10-78 characters; the protocol allows 1-127). Unlike the
+bridge, which plays the video inside the presentation page, AirShow takes the
+whole screen and Chromium is restarted afterwards, so the presentation page
+reloads when the stream ends.
 
 **Hardware decode.** AirShow's V4L2 H.264 decode is opt-in
 (`AIRSHOW_V4L2_DECODE=1`). The session wrapper sets it whenever the device has

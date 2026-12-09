@@ -276,3 +276,56 @@ def test_bridge_leaves_configured_listener_to_airshow(airshow_on):
 
     asyncio.run(run())
     assert launched == []
+
+
+# --- Revelation rist-screen push through AirShow ---------------------------
+
+def _push(tmp_path, monkeypatch, **fields):
+    import json
+    path = tmp_path / "rist-push.json"
+    record = {"streamId": "abc123", "host": "192.168.1.20", "port": 5100, "encryption": "128",
+              "secret": "PushSecret12", "latencyMs": 200, "probeMs": 3000, **fields}
+    path.write_text(json.dumps(record))
+    monkeypatch.setattr(srt_sink, "RIST_PUSH_FILE", path)
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: False)  # AirShow needs no ffmpeg librist
+    return path
+
+
+def test_push_is_called_by_airshow_even_with_the_receiver_off(airshow_on, tmp_path, monkeypatch):
+    _push(tmp_path, monkeypatch)
+    assert not srt_sink.effective_enabled()
+    assert srt_sink.airshow_stream_settings() == {
+        "ristUrl": "rist://192.168.1.20:5100", "ristProfile": "main", "ristLatency": 200,
+        "ristSecret": "PushSecret12", "ristAesType": 128,
+    }
+
+
+def test_push_replaces_the_configured_listener_until_it_stops(airshow_on, tmp_path, monkeypatch):
+    srt_sink.set_local_enabled(True)
+    path = _push(tmp_path, monkeypatch, encryption="256", latencyMs=0)
+    settings = srt_sink.airshow_stream_settings()
+    assert settings["ristAesType"] == 256 and settings["ristLatency"] == srt_sink.DEFAULT_RIST_BUFFER_MS
+    assert "ristListenPort" not in settings and "srtListenPort" not in settings
+    path.unlink()
+    assert "srtListenPort" in srt_sink.airshow_stream_settings()
+
+
+def test_unencrypted_push_has_no_secret(airshow_on, tmp_path, monkeypatch):
+    _push(tmp_path, monkeypatch, encryption="none", secret="")
+    assert "ristSecret" not in srt_sink.airshow_stream_settings()
+
+
+def test_push_with_a_secret_airshow_cannot_use_stays_with_the_bridge(airshow_on, tmp_path, monkeypatch):
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: True)
+    _push(tmp_path, monkeypatch, secret="short")
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: True)
+    assert not srt_sink.push_via_airshow(srt_sink.read_rist_push())
+    assert srt_sink.airshow_stream_settings() is None
+
+
+def test_push_stays_with_the_bridge_on_the_legacy_engine(airshow_on, tmp_path, monkeypatch):
+    srt_sink.update_settings({"receiver_engine": "legacy"})
+    _push(tmp_path, monkeypatch)
+    monkeypatch.setattr(srt_sink, "rist_supported", lambda: True)
+    assert not srt_sink.push_via_airshow(srt_sink.read_rist_push())
+    assert srt_sink.airshow_stream_settings() is None

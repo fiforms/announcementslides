@@ -59,7 +59,8 @@ RIST_PUSH_FILE = Path("/data/status/rist-push.json")
 #             and srt_stream_bridge.py feeds it to the kiosk page over a
 #             WebSocket. Kept as a fallback (Settings > LAN Video Receiver).
 # AirShow is used when it's selected AND usable (see use_airshow()); a Revelation
-# master's rist-screen push still runs through the legacy bridge either way.
+# master's rist-screen push goes to AirShow too (it calls the master) unless its secret
+# is one AirShow can't use; then it runs through the legacy bridge.
 ENGINES = ("airshow", "legacy")
 DEFAULT_ENGINE = "airshow"
 AIRSHOW = "/usr/bin/airshow"
@@ -156,6 +157,8 @@ _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 # slider. librist's own default is 1000ms (sized for the internet); a LAN
 # needs far less, so 500ms is the starting point.
 DEFAULT_RIST_BUFFER_MS = 500
+# AirShow accepts RIST secrets of 10 to 78 characters (docs/streams.md).
+AIRSHOW_MAX_SECRET_LENGTH = 78
 MIN_RIST_BUFFER_MS = 50
 MAX_RIST_BUFFER_MS = 3000
 # AES key size — the sender has to use the same one as the passphrase.
@@ -336,6 +339,11 @@ def airshow_stream_settings(config: dict | None = None) -> dict | None:
     listen. The session wrapper copies these into AirShow's settings file, so
     keys are exactly AirShow's names; it ignores any it doesn't know."""
     config = config or read_config()
+    # A Revelation master's screen push wins over the configured receiver while
+    # it lasts, and isn't gated by the local Settings toggle (see read_rist_push).
+    push = read_rist_push()
+    if push and push_via_airshow(push, config):
+        return push_airshow_settings(push)
     if not (use_airshow(config) and effective_enabled(config)):
         return None
     mode = config["mode"]
@@ -370,6 +378,32 @@ def airshow_stream_settings(config: dict | None = None) -> dict | None:
         "ristAesType": config["rist_encryption_bits"],
         "ristLatency": config["rist_buffer_ms"],
     }
+
+
+def push_via_airshow(push: dict, config: dict | None = None) -> bool:
+    """Whether AirShow, rather than the bridge, calls this master's push. It
+    must be the selected engine and be usable, and the secret must be one AirShow
+    accepts: the protocol allows 1-127 characters, AirShow 10-78. Such a push
+    stays with the bridge."""
+    if not use_airshow({**(config or read_config()), "mode": "rist_caller"}):
+        return False
+    return push["encryption"] == "none" or MIN_PASSPHRASE_LENGTH <= len(push["secret"]) <= AIRSHOW_MAX_SECRET_LENGTH
+
+
+def push_airshow_settings(push: dict) -> dict:
+    """AirShow's [stream] keys for calling a master's RIST listener: the master
+    is the listener and this device the caller, as in the rist_caller mode.
+    The master's probeMs has no equivalent (AirShow doesn't probe)."""
+    settings = {
+        "ristUrl": f"rist://{push['host']}:{push['port']}",
+        "ristProfile": "main",
+        # 0 means "not specified" on the wire.
+        "ristLatency": push["latencyMs"] or DEFAULT_RIST_BUFFER_MS,
+    }
+    if push["encryption"] != "none":
+        settings["ristSecret"] = push["secret"]
+        settings["ristAesType"] = int(push["encryption"])
+    return settings
 
 
 def sync_airshow_stream(path: Path | None = None) -> None:
@@ -437,7 +471,7 @@ def read_rist_push() -> dict | None:
     """The master-initiated stream to connect to, or None. The daemon has
     already validated it, but it is re-checked here since this decides what
     ffmpeg is pointed at. Ignored when the admin has force-disabled the
-    receiver, or this ffmpeg lacks librist. The local Settings toggle does
+    receiver, or neither ffmpeg (librist) nor AirShow can receive it. The local Settings toggle does
     not gate it: a push comes from a master the user paired on purpose, and
     Settings > Advanced switches the whole peering feature off."""
     try:
@@ -454,7 +488,7 @@ def read_rist_push() -> dict | None:
         return None
     if encryption not in ("none", "128", "256") or (encryption != "none" and not 1 <= len(secret) <= 127):
         return None
-    if not (_read_raw().get("server_allows", True) is not False and rist_supported()):
+    if not (_read_raw().get("server_allows", True) is not False and (rist_supported() or airshow_usable())):
         return None
     return {
         "streamId": stream_id, "host": str(host), "port": port, "encryption": encryption,

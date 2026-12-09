@@ -948,6 +948,8 @@ async def run_forever():
             # A master's pushed stream (rist-screen) takes over from the
             # configured listener while it lasts; its removal is "stop".
             push = srt_sink.read_rist_push()
+            if push is not None and srt_sink.push_via_airshow(push, config):
+                push = None  # AirShow calls the master itself (sync_airshow_stream below)
             # With AirShow as the receiver, it owns the configured listener
             # (same UDP port): only a master's push is left for this bridge.
             srt_sink.sync_airshow_stream()
