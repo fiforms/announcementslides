@@ -1,5 +1,5 @@
 // On/off state for the optional features Settings > Features switches
-// (Screen Mirroring, Revelation Peering, LAN Video Receiver) — shared between Features.vue,
+// (Screen Mirroring, LAN Video Receiver, Revelation Peering) — shared between Features.vue,
 // which flips them, and SettingsLayout.vue, whose rail only lists a
 // feature's own settings page while it's on. Same tiny reactive-module
 // style as menuOverlay.js.

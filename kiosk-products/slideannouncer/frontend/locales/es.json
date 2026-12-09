@@ -19,6 +19,7 @@
         "videoReceiver": "Receptor de Video LAN",
         "revelationPeering": "Emparejamiento Revelation",
         "screenMirroring": "Duplicar pantalla",
+        "screenMirroringAdvanced": "Opciones avanzadas",
         "features": "Funciones"
     },
     "settings": {
@@ -112,6 +113,25 @@
             "paused": "En pausa: {reason}.",
             "pausedFor_video_stream": "se está reproduciendo una transmisión de video LAN",
             "pausedFor_revelation": "hay una presentación de Revelation abierta"
+        },
+        "airshowAdvanced": {
+            "title": "Duplicar pantalla: opciones avanzadas",
+            "protocolsTitle": "Protocolos",
+            "protocolsHint": "Elija qué tipos de emisores pueden conectarse. Desactive los que no use para acortar la lista que ven los emisores y reducir lo que este dispositivo expone en su red. Se aplica al modo Siempre activado y a Abrir Duplicar pantalla.",
+            "applied": "Los cambios se aplican la próxima vez que se inicie Duplicar pantalla. En modo Siempre activado se aplican en cuanto nadie esté transmitiendo.",
+            "allOff": "Todos los protocolos están desactivados, así que nada puede duplicarse en este dispositivo.",
+            "airplay": "AirPlay",
+            "airplayHint": "iPhone, iPad y Mac.",
+            "cast": "Google Cast",
+            "castHint": "El botón Cast de Chrome y aplicaciones de Android.",
+            "miracast": "Miracast",
+            "miracastHint": "Windows (Win+K y Conectar). Al desactivarlo también se apagan Wi-Fi Direct de Android y la baliza Win+K.",
+            "wifiDirectSources": "Wi-Fi Direct de Android",
+            "wifiDirectSourcesHint": "Teléfonos Android (Smart View y similares) que se conectan directamente a este dispositivo sin red. Cualquiera al alcance de la señal puede intentar vincularse y puede sacar brevemente el radio Wi-Fi del canal de su red; desactívelo para dejar solo Windows. En modo Siempre activado se ignoran los teléfonos desconocidos.",
+            "dlna": "DLNA",
+            "dlnaHint": "Contenido enviado desde aplicaciones DLNA y controles de smart TV.",
+            "airshow": "AirShow",
+            "airshowHint": "El protocolo de emisor propio de AirShow."
         },
         "features": {
             "title": "Funciones opcionales",

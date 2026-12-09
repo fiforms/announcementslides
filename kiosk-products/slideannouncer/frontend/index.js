@@ -8,6 +8,7 @@ import MenuOverlay from './views/MenuOverlay.vue'
 import SrtSink from './views/settings/SrtSink.vue'
 import RevelationPeering from './views/settings/RevelationPeering.vue'
 import ScreenMirroring from './views/settings/ScreenMirroring.vue'
+import ScreenMirroringAdvanced from './views/settings/ScreenMirroringAdvanced.vue'
 import Features from './views/settings/Features.vue'
 import en from './locales/en.json'
 import es from './locales/es.json'
@@ -23,8 +24,9 @@ export default {
   // Children of /settings, beyond the core ones.
   settingsRoutes: [
     { path: 'features', component: Features, meta: { railPath: '/settings/features' } },
-    { path: 'srt-sink', component: SrtSink, meta: { railPath: '/settings/srt-sink' } },
     { path: 'airshow', component: ScreenMirroring, meta: { railPath: '/settings/airshow' } },
+    { path: 'airshow-advanced', component: ScreenMirroringAdvanced, meta: { railPath: '/settings/airshow-advanced' } },
+    { path: 'srt-sink', component: SrtSink, meta: { railPath: '/settings/srt-sink' } },
     { path: 'revelation', component: RevelationPeering, meta: { railPath: '/settings/revelation' } },
   ],
   // Extra rail entries (after Advanced); `t` is vue-i18n's translate.
@@ -32,8 +34,9 @@ export default {
     // Features (after Advanced), with each switched-on feature's page under it.
     { path: '/settings/features', label: t('settingsLayout.features') },
     features.airshow && { path: '/settings/airshow', label: t('settingsLayout.screenMirroring'), sub: true },
-    features.revelation && { path: '/settings/revelation', label: t('settingsLayout.revelationPeering'), sub: true },
+    features.airshow && { path: '/settings/airshow-advanced', label: t('settingsLayout.screenMirroringAdvanced'), sub: 2 },
     features.srtSink && { path: '/settings/srt-sink', label: t('settingsLayout.videoReceiver'), sub: true },
+    features.revelation && { path: '/settings/revelation', label: t('settingsLayout.revelationPeering'), sub: true },
   ],
   // Run whenever Settings opens, to refresh whatever railCategories reads.
   loadSettings: loadFeatures,

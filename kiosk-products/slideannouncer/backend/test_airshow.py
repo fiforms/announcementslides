@@ -45,10 +45,11 @@ def test_parse_remembered_empty():
 
 def test_settings_round_trip_and_default(tmp_path):
     path = tmp_path / "airshow.json"
-    off = {"enabled": False, "background": False}
+    off = {"enabled": False, "background": False, "disabled_protocols": []}
     assert airshow.read_settings(path) == off
-    assert airshow.write_settings({"background": True, "junk": 1}, path) == {"enabled": False, "background": True}
-    assert airshow.read_settings(path) == {"enabled": False, "background": True}
+    on = {"enabled": False, "background": True, "disabled_protocols": []}
+    assert airshow.write_settings({"background": True, "junk": 1}, path) == on
+    assert airshow.read_settings(path) == on
     path.write_text("not json")
     assert airshow.read_settings(path) == off
     path.write_text("[1, 2]")
@@ -87,7 +88,11 @@ def test_script_settings_match_backend(tmp_path):
     script = _load_script()
     path = tmp_path / "airshow.json"
     airshow.write_settings({"enabled": True, "background": True}, path)
-    assert script.read_settings(path) == {"enabled": True, "background": True}
+    assert script.read_settings(path) == {"enabled": True, "background": True, "disabled_protocols": []}
+    airshow.write_settings({"enabled": True, "disabled_protocols": ["dlna", "bogus", "airplay"]}, path)
+    assert airshow.read_settings(path)["disabled_protocols"] == ["airplay", "dlna"]
+    assert script.read_settings(path)["disabled_protocols"] == ["airplay", "dlna"]
+    assert script.PROTOCOLS == airshow.PROTOCOLS
     assert script.HOLD_FILE == airshow.HOLD_FILE
     assert script.REVELATION_PRESENTING_FLAG == airshow.REVELATION_PRESENTING_FLAG
     assert script.CONFIG_HOME == Path(airshow.CONFIG_HOME)
@@ -200,7 +205,8 @@ def test_status_reports_pause_only_while_background_runs(tmp_path, monkeypatch):
     assert asyncio.run(airshow.status())["paused_for"] == []
     airshow.write_settings({"enabled": True, "background": True})
     assert asyncio.run(airshow.status()) == {
-        "installed": True, "enabled": True, "background": True, "paused_for": ["video_stream"]}
+        "installed": True, "enabled": True, "background": True, "disabled_protocols": [],
+        "paused_for": ["video_stream"]}
 
 
 # --- AirShow as the LAN video receiver (stream settings) ------------------
@@ -255,13 +261,35 @@ def test_script_apply_stream_settings_creates_file_and_skips_no_op(tmp_path):
 
 def test_script_wanted_combines_mirroring_and_stream(tmp_path):
     script = _load_script()
-    off = {"enabled": False, "background": False}
-    assert script.wanted(off, {}) == (False, ())
+    off = {"enabled": False, "background": False, "disabled_protocols": []}
+    assert script.wanted(off, {}) == (False, (), ())
     assert not script.airshow_wanted(script.wanted(off, {}))
     assert script.airshow_wanted(script.wanted(off, {"srtListenPort": 1}))
-    assert script.airshow_wanted(script.wanted({"enabled": True, "background": True}, {}))
+    assert script.airshow_wanted(script.wanted({"enabled": True, "background": True, "disabled_protocols": []}, {}))
     # the feature switch alone isn't mirroring: background has to be on too
-    assert not script.airshow_wanted(script.wanted({"enabled": True, "background": False}, {}))
+    assert not script.airshow_wanted(script.wanted({"enabled": True, "background": False, "disabled_protocols": []}, {}))
+
+
+def test_script_disabled_protocols_become_a_disable_flag():
+    script = _load_script()
+    assert "--disable" not in script.background_argv("/x/s")
+    argv = script.background_argv("/x/s", True, ("miracast", "dlna"))
+    assert argv[argv.index("--disable") + 1] == "miracast,dlna"
+    argv = script.background_argv("/x/s", True, ("wifi-direct-sources",))
+    assert argv[argv.index("--disable") + 1] == "wifi-direct-sources"
+    # stream-only runs --policy closed: --disable there would be an error in AirShow
+    assert "--disable" not in script.background_argv("/x/s", False, ("dlna",))
+    every = {"enabled": True, "background": True, "disabled_protocols": list(script.PROTOCOLS)}
+    assert not script.airshow_wanted(script.wanted(every, {}))
+    assert script.wanted(every, {"srtListenPort": 1})[2] == ()
+
+
+def test_set_disabled_protocols_validates(tmp_path, monkeypatch):
+    monkeypatch.setattr(airshow, "SETTINGS_FILE", tmp_path / "airshow.json")
+    monkeypatch.setattr(airshow, "installed", lambda: False)
+    with pytest.raises(airshow.AirShowError):
+        asyncio.run(airshow.set_disabled_protocols(["nope"]))
+    assert asyncio.run(airshow.set_disabled_protocols(["cast"]))["disabled_protocols"] == ["cast"]
 
 
 def test_script_stream_only_airshow_runs_with_no_protocols():

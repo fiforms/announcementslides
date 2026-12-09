@@ -45,18 +45,6 @@ async function toggleFeature(name, enabled) {
 
       <div class="feature">
         <div class="feature-text">
-          <span class="feature-name">{{ t('settingsLayout.revelationPeering') }}</span>
-          <span class="hint">{{ t('settings.features.revelationHint') }}</span>
-        </div>
-        <ToggleSwitch
-          :model-value="features.revelation"
-          :disabled="!features.loaded || featureSaving === 'revelation'"
-          @update:model-value="toggleFeature('revelation', $event)"
-        />
-      </div>
-
-      <div class="feature">
-        <div class="feature-text">
           <span class="feature-name">{{ t('settingsLayout.videoReceiver') }}</span>
           <span class="hint">{{ t('settings.features.srtSinkHint') }}</span>
           <span v-if="features.srtSink && !features.srtSinkServerAllows" class="pill warn">
@@ -67,6 +55,18 @@ async function toggleFeature(name, enabled) {
           :model-value="features.srtSink"
           :disabled="!features.loaded || featureSaving === 'srtSink'"
           @update:model-value="toggleFeature('srtSink', $event)"
+        />
+      </div>
+
+      <div class="feature">
+        <div class="feature-text">
+          <span class="feature-name">{{ t('settingsLayout.revelationPeering') }}</span>
+          <span class="hint">{{ t('settings.features.revelationHint') }}</span>
+        </div>
+        <ToggleSwitch
+          :model-value="features.revelation"
+          :disabled="!features.loaded || featureSaving === 'revelation'"
+          @update:model-value="toggleFeature('revelation', $event)"
         />
       </div>
 
