@@ -151,13 +151,15 @@ watch(openFolder, (folder) => {
           </button>
         </template>
       </template>
-      <div class="menu-divider" />
-      <button v-if="features.airshow" class="list-item" @click="openScreenMirroring">
-        {{ t('menu.screenMirroring') }}
-      </button>
-      <button class="list-item" @click="openSettings">
-        {{ t('menu.settings') }}
-      </button>
+      <template v-if="!openFolder">
+        <div class="menu-divider" />
+        <button v-if="features.airshow" class="list-item" @click="openScreenMirroring">
+          {{ t('menu.screenMirroring') }}
+        </button>
+        <button class="list-item" @click="openSettings">
+          {{ t('menu.settings') }}
+        </button>
+      </template>
     </div>
   </div>
 </template>
@@ -199,6 +201,10 @@ watch(openFolder, (folder) => {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  margin-left: 0.5rem;
+  padding-left: 1rem;
+  border-left: 0.35rem solid var(--accent);
+  border-radius: 0.2rem;
 }
 .folder-header {
   color: var(--text-dim);
