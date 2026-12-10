@@ -600,6 +600,8 @@
         "nothing_unused": "Nothing unused right now.",
         "in_show": "In \"{show}\"",
         "auto_insert_here": "New auto-added slides insert here",
+        "view_list": "List",
+        "view_grid": "Grid",
         "drag_here": "Drag slides here from \"Unused slides.\"",
         "expired_in_show": "Expired in this show ({n})",
         "archive_all": "Archive all",

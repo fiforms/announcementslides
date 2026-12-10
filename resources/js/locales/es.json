@@ -600,6 +600,8 @@
         "nothing_unused": "No hay nada sin usar por ahora.",
         "in_show": "En \"{show}\"",
         "auto_insert_here": "Las nuevas diapositivas agregadas automáticamente se insertan aquí",
+        "view_list": "Lista",
+        "view_grid": "Cuadrícula",
         "drag_here": "Arrastra diapositivas aquí desde \"Diapositivas sin usar\".",
         "expired_in_show": "Expiradas en este programa ({n})",
         "archive_all": "Archivar todas",

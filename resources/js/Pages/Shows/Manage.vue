@@ -8,6 +8,7 @@ import UploadPanel from '@/Components/UploadPanel.vue';
 import LibraryBuilder from '@/Components/LibraryBuilder.vue';
 import LibraryPicker from '@/Components/LibraryPicker.vue';
 import ShowSlideRow from '@/Components/ShowSlideRow.vue';
+import ShowSlideTile from '@/Components/ShowSlideTile.vue';
 import SlideLightbox from '@/Components/SlideLightbox.vue';
 import MediaManager from '@/Components/MediaManager.vue';
 import QrLinkScan from '@/Components/QrLinkScan.vue';
@@ -435,6 +436,7 @@ function dragStart(slide, from) {
 }
 
 function dragEnd() {
+    dropMark.value = null;
     draggedSlide.value = null;
     draggedFrom.value = null;
 }
@@ -471,6 +473,37 @@ function dropOnZone(zone, targetSlide = null) {
     }
 
     dragEnd();
+}
+
+// ── Compact grid view (remembered per browser). Each tile paints an insertion
+// bar on the side a drag would land: left = before this tile, right = before
+// the next tile in the zone (or the end of the zone).
+const viewMode = ref(typeof localStorage !== 'undefined' && localStorage.getItem('showSlidesView') === 'grid' ? 'grid' : 'list');
+watch(viewMode, (v) => { try { localStorage.setItem('showSlidesView', v); } catch { /* ignore */ } });
+const isGrid = computed(() => viewMode.value === 'grid');
+
+const dropMark = ref(null); // { zone, id, side } | { zone, id: null } (zone end)
+
+function tileDragOver(e, zone, slide) {
+    if (!draggedSlide.value) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const side = e.clientX < r.left + r.width / 2 ? 'left' : 'right';
+    dropMark.value = { zone, id: slide.id, side };
+}
+
+function tileDrop(zone, slide) {
+    const side = dropMark.value?.id === slide.id ? dropMark.value.side : 'left';
+    dropMark.value = null;
+    if (side === 'left') return dropOnZone(zone, slide);
+    const dragged = draggedSlide.value;
+    const list = zoneGroups.value[zone];
+    const next = list.slice(list.findIndex(s => s.id === slide.id) + 1).find(s => s.id !== dragged?.id);
+    dropOnZone(zone, next ?? null);
+}
+
+function tileSide(zone, slide) {
+    const m = dropMark.value;
+    return m && m.zone === zone && m.id === slide.id ? m.side : null;
 }
 
 const lockedNotice = ref('');
@@ -526,7 +559,7 @@ function persistLeaderOrder() {
 
 <template>
     <AuthenticatedLayout>
-        <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+        <div class="mx-auto px-4 py-8 sm:px-6 lg:px-8 space-y-6" :class="isGrid ? 'max-w-[96rem]' : 'max-w-6xl'">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
                     <select :value="selectedShowId" @change="switchShow($event.target.value)"
@@ -793,6 +826,15 @@ function persistLeaderOrder() {
                 @success="showUploadPanel = false"
             />
 
+            <div class="flex justify-end">
+                <div class="inline-flex overflow-hidden rounded-lg border border-gray-200 text-xs">
+                    <button type="button" @click="viewMode = 'list'" class="px-3 py-1.5"
+                        :class="!isGrid ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'">{{ $t('show_manage.view_list') }}</button>
+                    <button type="button" @click="viewMode = 'grid'" class="border-l border-gray-200 px-3 py-1.5"
+                        :class="isGrid ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'">{{ $t('show_manage.view_grid') }}</button>
+                </div>
+            </div>
+
             <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
                 <!-- Unused slides -->
                 <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
@@ -812,17 +854,17 @@ function persistLeaderOrder() {
                             {{ $t('show_manage.only_unused') }}
                         </label>
                     </div>
-                    <div class="space-y-2 min-h-[8rem]">
-                        <ShowSlideRow v-for="slide in filteredUnused" :key="slide.id"
+                    <div :class="isGrid ? 'grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3 min-h-[8rem]' : 'space-y-2 min-h-[8rem]'">
+                        <component :is="isGrid ? ShowSlideTile : ShowSlideRow" v-for="slide in filteredUnused" :key="slide.id"
                             :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
                             :show-edit="canEdit(slide)"
                             @dragstart="dragStart(slide, 'unused')" @dragend="dragEnd" @edit="openEdit(slide)" @open="openLightbox">
                             <template v-if="slide.linked_elsewhere" #extra>
-                                <span class="flex-shrink-0 text-[10px] text-gray-400"              :title="$t('show_manage.already_attached')">
-                                    {{ $t('show_manage.in_another_show') }}
+                                <span class="flex-shrink-0 text-[10px] text-gray-400" :title="$t('show_manage.already_attached')">
+                                    {{ isGrid ? '↗' : $t('show_manage.in_another_show') }}
                                 </span>
                             </template>
-                        </ShowSlideRow>
+                        </component>
                         <p v-if="!filteredUnused.length" class="text-sm text-gray-400">
                             {{ unusedScope === 'this' ? $t('show_manage.nothing_available') : $t('show_manage.nothing_unused') }}
                         </p>
@@ -842,22 +884,36 @@ function persistLeaderOrder() {
                                 class="space-y-2 rounded-lg border border-dashed border-gray-200 p-2 min-h-[3rem]"
                                 @dragover.prevent @drop="dropOnZone(zone)">
                                 <p class="px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{{ zoneLabel(zone) }}</p>
+                                <template v-if="!isGrid">
                                 <ShowSlideRow v-for="slide in zoneGroups[zone]" :key="slide.id"
                                     :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
                                     :show-edit="canEdit(slide)" :show-delay="selectedShow.delay_seconds" @delay="setSlideDelay(slide, $event)"
                                     @dragstart="dragStart(slide, 'show')" @dragend="dragEnd"
                                     @dragover.prevent.stop @drop.stop="dropOnZone(zone, slide)"
                                     @edit="openEdit(slide)" @open="openLightbox" />
+                                </template>
+                                <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-4 gap-y-3 px-2"
+                                    @dragleave.self="dropMark = null">
+                                    <ShowSlideTile v-for="slide in zoneGroups[zone]" :key="slide.id"
+                                        :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
+                                        :show-edit="canEdit(slide)" :show-delay="selectedShow.delay_seconds" @delay="setSlideDelay(slide, $event)"
+                                        :drop-side="tileSide(zone, slide)"
+                                        @dragstart="dragStart(slide, 'show')" @dragend="dragEnd"
+                                        @dragover.prevent.stop="tileDragOver($event, zone, slide)" @drop.stop="tileDrop(zone, slide)"
+                                        @edit="openEdit(slide)" @open="openLightbox" />
+                                </div>
                             </div>
 
                             <div v-else class="space-y-2">
                                 <p class="px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{{ zoneLabel(zone) }}</p>
                                 <div class="h-2 mx-1 rounded bg-slate-800/70" :title="$t('show_manage.auto_insert_here')"></div>
-                                <ShowSlideRow v-for="slide in zoneGroups[zone]" :key="slide.id"
+                                <div :class="isGrid ? 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3 px-2' : 'space-y-2'">
+                                <component :is="isGrid ? ShowSlideTile : ShowSlideRow" v-for="slide in zoneGroups[zone]" :key="slide.id"
                                     :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
                                     :draggable="true" :auto-tag="true" :show-edit="canEdit(slide)"
                                     :show-delay="selectedShow.delay_seconds" @delay="setSlideDelay(slide, $event)"
                                     @dragstart="dragStart(slide, 'show')" @dragend="dragEnd" @edit="openEdit(slide)" @open="openLightbox" />
+                                </div>
                             </div>
                         </template>
 
@@ -870,14 +926,15 @@ function persistLeaderOrder() {
                             <span>{{ showExpiredPane ? '▾' : '▸' }} {{ $t('show_manage.expired_in_show', { n: expiredInShow.length }) }}</span>
                         </button>
 
-                        <div v-if="showExpiredPane" class="mt-2 space-y-2">
+                        <div v-if="showExpiredPane" class="mt-2" :class="isGrid ? '' : 'space-y-2'">
                             <div class="flex justify-end">
                                 <button type="button" @click="detachAllExpired"
                                     class="rounded-lg border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50">
                                     {{ $t('show_manage.archive_all') }}
                                 </button>
                             </div>
-                            <ShowSlideRow v-for="slide in expiredInShow" :key="slide.id"
+                            <div :class="isGrid ? 'mt-2 grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3' : 'space-y-2'">
+                            <component :is="isGrid ? ShowSlideTile : ShowSlideRow" v-for="slide in expiredInShow" :key="slide.id"
                                 :slide="slide" :scope-badge="scopeBadge(slide)" :expires-label="expiresLabel(slide)"
                                 :draggable="false" :dimmed="true" :show-edit="canEdit(slide)"
                                 @edit="openEdit(slide)" @open="openLightbox">
@@ -889,7 +946,8 @@ function persistLeaderOrder() {
                                         </svg>
                                     </button>
                                 </template>
-                            </ShowSlideRow>
+                            </component>
+                            </div>
                         </div>
                     </div>
                 </div>
