@@ -72,7 +72,7 @@
             "default": "Predeterminado",
             "variant_normal": "Normal",
             "variant_notes": "Notas (Vista Dividida)",
-            "variant_confidence": "Monitor de Confianza",
+            "variant_confidencemonitor": "Monitor de Confianza",
             "variant_lowerthirds": "Tercios Inferiores",
             "variant_remotepreview": "Notas (Vista Previa de Diapositiva)",
             "variant_notesteleprompter": "Notas (Teleprompter)",

@@ -21,7 +21,7 @@ const pairDialog = ref(null) // <dialog> ref — see startPairing()/onDialogClos
 
 // Device-global — applies to whatever any paired master pushes, not
 // per-peer. null means "leave Revelation's own ?variant=/?lang= alone".
-const VARIANTS = ['normal', 'lowerthirds', 'confidence', 'notes', 'remotepreview', 'notesteleprompter']
+const VARIANTS = ['normal', 'lowerthirds', 'confidencemonitor', 'notes', 'remotepreview', 'notesteleprompter']
 const LANGUAGES = ['en', 'es']
 const displayVariant = ref(null)
 const displayLang = ref(null)

@@ -72,7 +72,7 @@
             "default": "Default",
             "variant_normal": "Normal",
             "variant_notes": "Notes (Split View)",
-            "variant_confidence": "Confidence Monitor",
+            "variant_confidencemonitor": "Confidence Monitor",
             "variant_lowerthirds": "Lower Thirds",
             "variant_remotepreview": "Notes (Slide Preview)",
             "variant_notesteleprompter": "Notes (Teleprompter)",

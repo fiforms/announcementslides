@@ -74,8 +74,11 @@ REVELATION_ENABLED_FILE = Path("/data/status/revelation-enabled")
 # since a typo'd variant would otherwise only surface as a confusing
 # no-visible-effect URL param on the kiosk.
 VALID_VARIANTS = {
-    "normal", "lowerthirds", "confidence", "notes", "remotepreview", "notesteleprompter",
+    "normal", "lowerthirds", "confidencemonitor", "notes", "remotepreview", "notesteleprompter",
 }
+# Releases up to 0.5.0 saved this wrong name, which Revelation ignores.
+# See migrate_display_settings().
+LEGACY_VARIANTS = {"confidence": "confidencemonitor"}
 
 
 class RevelationPeerError(RuntimeError):
@@ -375,3 +378,12 @@ def write_display_settings(variant: str | None, lang: str | None) -> dict:
     REVELATION_DISPLAY_SETTINGS_FILE.write_text(json.dumps(settings))
     REVELATION_DISPLAY_SETTINGS_FILE.chmod(0o644)
     return settings
+
+
+async def migrate_display_settings() -> None:
+    """One-shot startup task: rewrites a saved legacy variant name in place.
+    The file is corrected, rather than mapped on read, because the peer
+    daemon reads it directly and ships with the OS image, not the app."""
+    settings = read_display_settings()
+    if settings["variant"] in LEGACY_VARIANTS:
+        write_display_settings(LEGACY_VARIANTS[settings["variant"]], settings["lang"])
