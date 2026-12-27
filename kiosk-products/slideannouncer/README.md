@@ -72,9 +72,8 @@ replaces any other extra lines, so keep those too). Devices at 0.5.0_0.5.0 get b
 from the `hotfixes/0.5.0_0.5.1` hotfix instead. To try it until the next reboot:
 `sudo dtoverlay tc358743`.
 
-Audio wiring, for when the sender captures sound (it doesn't yet). From Waveshare's
-HDMI-to-CSI adapter wiki; board pad to Pi physical pin: WFS to 35 (GPIO19), SCK to 12
-(GPIO18), SD to 38 (GPIO20), GND to any ground. Power the Pi off while connecting.
+Wiring (including the four audio wires, not used yet) and open TODOs:
+[`docs/LAN_VIDEO_SENDER.md`](docs/LAN_VIDEO_SENDER.md).
 
 ## LAN video receiver (SRT/RIST)
 
