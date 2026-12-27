@@ -66,10 +66,15 @@ viewer, or calling a receiver) or RIST. No audio. It reports no board / no cable
 signal / running, and keeps ffmpeg running only while there is a signal.
 
 The board's driver must be loaded at boot: build the image with
-`SLIDE_ANNOUNCER_BOOT_CONFIG_EXTRA="dtoverlay=tc358743"` (platform `.env.example`; this
-replaces any other extra lines, so keep those too). Devices at 0.5.0_0.5.0 get the line
+`SLIDE_ANNOUNCER_BOOT_CONFIG_EXTRA` holding `dtoverlay=tc358743` and, on a second line,
+`dtoverlay=tc358743-audio` (platform `.env.example`; this
+replaces any other extra lines, so keep those too). Devices at 0.5.0_0.5.0 get both lines
 from the `hotfixes/0.5.0_0.5.1` hotfix instead. To try it until the next reboot:
 `sudo dtoverlay tc358743`.
+
+Audio wiring, for when the sender captures sound (it doesn't yet). From Waveshare's
+HDMI-to-CSI adapter wiki; board pad to Pi physical pin: WFS to 35 (GPIO19), SCK to 12
+(GPIO18), SD to 38 (GPIO20), GND to any ground. Power the Pi off while connecting.
 
 ## LAN video receiver (SRT/RIST)
 
