@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 import pairing
 
-from . import airshow, pinning, revelation, srt_sink, srt_stream_bridge, sync, update_hold, widgets
+from . import airshow, pinning, revelation, srt_sink, srt_stream_bridge, sync, update_hold, video_sender, widgets
 
 router = APIRouter()
 
@@ -363,3 +363,28 @@ async def airshow_forget(body: AirShowForgetRequest):
         return {"devices": await airshow.list_remembered()}
     except airshow.AirShowError as exc:
         raise _airshow_call_failed(exc) from exc
+
+
+@router.get("/api/local/video-sender")
+def video_sender_status():
+    return video_sender.response()
+
+
+class VideoSenderRequest(BaseModel):
+    # All optional — only the fields sent are changed.
+    enabled: bool | None = None
+    mode: str | None = None
+    host: str | None = None
+    port: int | None = None
+    passphrase: str | None = None
+    bitrate_kbps: int | None = None
+    latency_ms: int | None = None
+
+
+@router.post("/api/local/video-sender")
+def video_sender_update(body: VideoSenderRequest):
+    try:
+        video_sender.update_settings(body.model_dump(exclude_none=True))
+    except video_sender.VideoSenderConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return video_sender.response()

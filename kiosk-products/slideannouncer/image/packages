@@ -8,3 +8,5 @@ ffmpeg
 qt6-wayland
 iw
 gstreamer1.0-pipewire
+# LAN video sender (backend/video_sender.py): v4l2-ctl
+v4l-utils

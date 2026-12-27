@@ -19,6 +19,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(state),
     }),
+  videoSenderStatus: () => request('/api/local/video-sender'),
+  setVideoSender: (changes) =>
+    request('/api/local/video-sender', {
+      method: 'POST',
+      body: JSON.stringify(changes),
+    }),
   srtSinkStatus: () => request('/api/local/srt-sink'),
   srtSinkPlaying: () => request('/api/local/srt-sink/playing'),
   setSrtSink: (enabled) =>

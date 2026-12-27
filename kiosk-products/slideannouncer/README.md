@@ -58,6 +58,19 @@ kiosk page, which reports them to `POST /api/local/playback-state` every 5
 seconds (`Slideshow.vue`); a page that goes quiet for 30 seconds is treated as
 playing nothing. The hold lingers 60 seconds after its last reason ends.
 
+## LAN video sender (HDMI capture)
+
+`backend/video_sender.py`, Settings > LAN Video Sender: captures a TC358743 HDMI-to-CSI
+board (camera connector, not display) and sends 1080p30 H.264 over SRT (waiting for a
+viewer, or calling a receiver) or RIST. No audio. It reports no board / no cable / no
+signal / running, and keeps ffmpeg running only while there is a signal.
+
+The board's driver must be loaded at boot: build the image with
+`SLIDE_ANNOUNCER_BOOT_CONFIG_EXTRA="dtoverlay=tc358743"` (platform `.env.example`; this
+replaces any other extra lines, so keep those too). Devices at 0.5.0_0.5.0 get the line
+from the `hotfixes/0.5.0_0.5.1` hotfix instead. To try it until the next reboot:
+`sudo dtoverlay tc358743`.
+
 ## LAN video receiver (SRT/RIST)
 
 Not a separate systemd unit — `backend/srt_stream_bridge.py` is an in-process

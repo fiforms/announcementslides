@@ -60,6 +60,18 @@ async function toggleFeature(name, enabled) {
 
       <div class="feature">
         <div class="feature-text">
+          <span class="feature-name">{{ t('settingsLayout.videoSender') }}</span>
+          <span class="hint">{{ t('settings.features.videoSenderHint') }}</span>
+        </div>
+        <ToggleSwitch
+          :model-value="features.videoSender"
+          :disabled="!features.loaded || featureSaving === 'videoSender'"
+          @update:model-value="toggleFeature('videoSender', $event)"
+        />
+      </div>
+
+      <div class="feature">
+        <div class="feature-text">
           <span class="feature-name">{{ t('settingsLayout.revelationPeering') }}</span>
           <span class="hint">{{ t('settings.features.revelationHint') }}</span>
         </div>

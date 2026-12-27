@@ -20,7 +20,8 @@
         "revelationPeering": "Emparejamiento Revelation",
         "screenMirroring": "Duplicar pantalla",
         "screenMirroringAdvanced": "Opciones avanzadas",
-        "features": "Funciones"
+        "features": "Funciones",
+        "videoSender": "Emisor de video LAN"
     },
     "settings": {
         "srtSink": {
@@ -141,7 +142,32 @@
             "featureOffHint": "Esta función está desactivada — actívela en Configuración > Funciones.",
             "screenMirroringHint": "Muestre un teléfono, tableta o computadora en esta pantalla (AirPlay, Miracast, Google Cast). Agrega Duplicar pantalla al Menú.",
             "revelationHint": "Permite que un presentador de Revelation en su red tome esta pantalla para una presentación en vivo.",
-            "srtSinkHint": "Recibe una transmisión de video en vivo (OBS, vMix, etc.) desde la red de su iglesia mediante SRT."
+            "srtSinkHint": "Recibe una transmisión de video en vivo (OBS, vMix, etc.) desde la red de su iglesia mediante SRT.",
+            "videoSenderHint": "Envía la entrada HDMI de este dispositivo a otra pantalla por su red."
+        },
+        "videoSender": {
+            "intro": "Envía por la red lo que está conectado a la placa de captura HDMI. Solo video, sin sonido. Hasta 1080p30.",
+            "mode": "Modo",
+            "modeListen": "SRT: esperar a un espectador",
+            "modeSrt": "SRT: enviar a un receptor",
+            "modeRist": "RIST: enviar a un receptor",
+            "host": "Dirección del receptor",
+            "port": "Puerto",
+            "passphrase": "Frase de contraseña",
+            "passphraseHint": "De 10 a 78 caracteres. Déjela vacía para no cifrar.",
+            "bitrate": "Calidad",
+            "latency": "Búfer de recuperación",
+            "viewer": "Abrir en VLC (un espectador a la vez)",
+            "save": "Guardar",
+            "state": {
+                "label": "Estado",
+                "off": "Apagado",
+                "no_device": "No se encontró la placa de captura",
+                "no_cable": "No se detecta cable ni fuente HDMI",
+                "no_signal": "Sin imagen: revise el cable HDMI y que la fuente esté encendida",
+                "running": "HDMI detectado, transmisión activa",
+                "error": "Problema"
+            }
         }
     }
 }
