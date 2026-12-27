@@ -61,3 +61,11 @@ def test_waiting_on_the_receivers_port_is_a_conflict_only_while_it_is_on(monkeyp
     assert not video_sender.port_conflict({**config, "mode": "srt_send"})
     monkeypatch.setattr(video_sender.srt_sink, "effective_enabled", lambda _: False)
     assert not video_sender.port_conflict(config)
+
+
+def test_only_real_outgoing_traffic_counts_as_sending():
+    rate = video_sender.TransmitRate()
+    assert not rate.sending(0, 1_000_000)  # nothing to compare with yet
+    assert not rate.sending(2, 1_002_000)  # 1 kB/s: an idle device
+    assert rate.sending(4, 1_402_000)      # 200 kB/s: a stream
+    assert not rate.sending(6, 1_402_000)

@@ -12,6 +12,7 @@ def quiet(tmp_path, monkeypatch):
     """Nothing playing, with every file the module reads redirected to tmp_path."""
     monkeypatch.setattr(update_hold.airshow, "REVELATION_PRESENTING_FLAG", tmp_path / "revelation-presenting")
     monkeypatch.setattr(update_hold.srt_stream_bridge, "is_playing", lambda: False)
+    monkeypatch.setattr(update_hold.video_sender, "is_sending", lambda: False)
     monkeypatch.setattr(update_hold, "casting_flag", lambda: tmp_path / "airshow-casting")
     monkeypatch.setattr(update_hold, "INTERACTED_FLAG", tmp_path / "kiosk-interacted")
     monkeypatch.setattr(update_hold, "HOLD_FILE", tmp_path / "update-hold")
@@ -31,6 +32,11 @@ def test_ordinary_announcements_hold_nothing(quiet):
 def test_the_lan_video_receiver_holds(quiet, monkeypatch):
     monkeypatch.setattr(update_hold.srt_stream_bridge, "is_playing", lambda: True)
     assert update_hold.current_reasons() == ["video_stream"]
+
+
+def test_the_lan_video_sender_holds_while_transmitting(quiet, monkeypatch):
+    monkeypatch.setattr(update_hold.video_sender, "is_sending", lambda: True)
+    assert update_hold.current_reasons() == ["video_send"]
 
 
 def test_a_revelation_presentation_holds(quiet):

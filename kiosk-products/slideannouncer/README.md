@@ -49,7 +49,7 @@ mirroring: AirShow mode and background mode).
 The platform's updaters won't restart the kiosk or reboot while
 `/run/slide-announcer/update-hold` exists (platform `docs/DEVICE_CONTRACT.md`,
 "Update hold"). `backend/update_hold.py` keeps it current, holding for: a LAN
-video stream (`video_stream`), a Revelation presentation (`revelation`), an
+video stream (`video_stream`), the LAN video sender transmitting (`video_send`), a Revelation presentation (`revelation`), an
 AirShow cast (`airshow_casting`), an unfinished video picked from a menu show
 (`play_once_video`), and a live channel someone chose with the remote
 (`live_channel`; one that is up only because it was pinned at shutdown doesn't

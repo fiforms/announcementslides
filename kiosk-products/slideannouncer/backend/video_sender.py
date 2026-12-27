@@ -17,6 +17,7 @@ import secrets
 import socket
 import string
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -36,11 +37,18 @@ MIN_LATENCY_MS, MAX_LATENCY_MS = 20, 2000
 FPS = 30
 POLL_SECONDS = 2
 RETRY_SECONDS = 5
+NET_DIR = Path("/sys/class/net")
+# Outgoing traffic above this, while ffmpeg runs, means someone is being sent
+# video (see is_sending()). Well above an idle device, well below any stream.
+SENDING_BYTES_PER_SECOND = 8000
 
 _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 # "off" | "no_device" | "no_cable" | "no_signal" | "running" | "error"
 _status = {"state": "off", "width": None, "height": None, "fps": None, "error": None}
+
+
+_sending = False
 
 
 class VideoSenderConfigError(ValueError):
@@ -210,6 +218,39 @@ def prepare_capture(video: str, timings: dict) -> bool:
     )
 
 
+def is_sending() -> bool:
+    """Is video leaving this device? Holds off updates (update_hold.py).
+
+    A running ffmpeg isn't enough: waiting for a viewer it runs for as long as
+    a source is plugged in, and it doesn't say whether anyone has connected. So
+    this goes by what the network interfaces transmit.
+    """
+    return _sending
+
+
+def transmitted_bytes() -> int:
+    total = 0
+    for interface in NET_DIR.glob("*"):
+        if interface.name == "lo":
+            continue
+        try:
+            total += int((interface / "statistics" / "tx_bytes").read_text())
+        except (OSError, ValueError):
+            pass
+    return total
+
+
+class TransmitRate:
+    def __init__(self):
+        self.last: tuple[float, int] | None = None
+
+    def sending(self, now: float, total: int) -> bool:
+        previous, self.last = self.last, (now, total)
+        if previous is None or now <= previous[0]:
+            return False
+        return (total - previous[1]) / (now - previous[0]) >= SENDING_BYTES_PER_SECOND
+
+
 def status() -> dict:
     return dict(_status)
 
@@ -246,6 +287,8 @@ async def _log_stderr(process, config: dict, errors: list) -> None:
 
 
 async def run_forever() -> None:
+    global _sending
+    rate = TransmitRate()
     process = running_as = log_task = None
     errors: list = []
     try:
@@ -290,8 +333,11 @@ async def run_forever() -> None:
                     _set_status("error", timings, "Could not set up the capture board")
             if process:
                 _set_status("running", timings)
+            sending = rate.sending(time.monotonic(), transmitted_bytes())
+            _sending = bool(process) and sending
             await asyncio.sleep(delay)
     finally:
+        _sending = False
         if log_task:
             log_task.cancel()
         await _stop(process)

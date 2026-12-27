@@ -6,13 +6,14 @@ that must not be interrupted is this product's call:
 
   video_stream    the LAN video receiver (SRT/RIST) is playing
   revelation      a Revelation presentation is on screen
+  video_send      the LAN video sender is transmitting
   airshow_casting someone is screen-casting through AirShow
   play_once_video a video picked from a menu show hasn't finished
   live_channel    a live channel is on screen *and* someone has used the remote
                   since boot — a channel that is only up because it was pinned
                   when the device last shut down isn't worth waiting for
 
-Ordinary announcement slides never hold an update. The first four can be seen
+Ordinary announcement slides never hold an update. The first five can be seen
 from the backend; the last two exist only in the kiosk page, which reports
 them (POST /api/local/playback-state) every few seconds.
 """
@@ -22,7 +23,7 @@ import os
 import time
 from pathlib import Path
 
-from . import airshow, srt_stream_bridge
+from . import airshow, srt_stream_bridge, video_sender
 
 HOLD_FILE = Path("/run/slide-announcer/update-hold")
 # Set once the kiosk page reports a key press; on tmpfs, so it clears at boot
@@ -94,6 +95,8 @@ def current_reasons(now: float | None = None) -> list[str]:
     reasons = []
     if srt_stream_bridge.is_playing():
         reasons.append("video_stream")
+    if video_sender.is_sending():
+        reasons.append("video_send")
     if airshow.REVELATION_PRESENTING_FLAG.exists():
         reasons.append("revelation")
     if airshow_casting():
