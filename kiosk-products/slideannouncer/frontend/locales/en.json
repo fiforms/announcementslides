@@ -20,7 +20,8 @@
         "revelationPeering": "Revelation Peering",
         "screenMirroring": "Screen Mirroring",
         "screenMirroringAdvanced": "Advanced Options",
-        "features": "Features"
+        "features": "Features",
+        "videoSender": "LAN Video Sender"
     },
     "settings": {
         "srtSink": {
@@ -141,7 +142,32 @@
             "featureOffHint": "This feature is turned off — switch it on in Settings > Features.",
             "screenMirroringHint": "Show a phone, tablet or computer on this screen (AirPlay, Miracast, Google Cast). Adds Screen Mirroring to the Menu.",
             "revelationHint": "Let a Revelation presenter on your network take over this display for a live presentation.",
-            "srtSinkHint": "Receive a live video feed (OBS, vMix, etc.) from your church network over SRT."
+            "srtSinkHint": "Receive a live video feed (OBS, vMix, etc.) from your church network over SRT.",
+            "videoSenderHint": "Send this device’s HDMI input to another screen over your network."
+        },
+        "videoSender": {
+            "intro": "Sends what is plugged into the HDMI capture board over your network. Video only, no sound. Up to 1080p30.",
+            "mode": "Mode",
+            "modeListen": "SRT: wait for a viewer",
+            "modeSrt": "SRT: send to a receiver",
+            "modeRist": "RIST: send to a receiver",
+            "host": "Receiver address",
+            "port": "Port",
+            "passphrase": "Passphrase",
+            "passphraseHint": "10 to 78 characters. Leave empty for no encryption.",
+            "bitrate": "Quality",
+            "latency": "Recovery buffer",
+            "viewer": "Open in VLC (one viewer at a time)",
+            "save": "Save",
+            "state": {
+                "label": "Status",
+                "off": "Off",
+                "no_device": "No capture board found",
+                "no_cable": "No HDMI cable or source detected",
+                "no_signal": "No picture: check the HDMI cable and that the source is on",
+                "running": "HDMI detected, stream running",
+                "error": "Problem"
+            }
         }
     }
 }

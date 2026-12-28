@@ -6,6 +6,7 @@ import { features, loadFeatures } from './features.js'
 import Slideshow from './views/Slideshow.vue'
 import MenuOverlay from './views/MenuOverlay.vue'
 import SrtSink from './views/settings/SrtSink.vue'
+import VideoSender from './views/settings/VideoSender.vue'
 import RevelationPeering from './views/settings/RevelationPeering.vue'
 import ScreenMirroring from './views/settings/ScreenMirroring.vue'
 import ScreenMirroringAdvanced from './views/settings/ScreenMirroringAdvanced.vue'
@@ -27,6 +28,7 @@ export default {
     { path: 'airshow', component: ScreenMirroring, meta: { railPath: '/settings/airshow' } },
     { path: 'airshow-advanced', component: ScreenMirroringAdvanced, meta: { railPath: '/settings/airshow-advanced' } },
     { path: 'srt-sink', component: SrtSink, meta: { railPath: '/settings/srt-sink' } },
+    { path: 'video-sender', component: VideoSender, meta: { railPath: '/settings/video-sender' } },
     { path: 'revelation', component: RevelationPeering, meta: { railPath: '/settings/revelation' } },
   ],
   // Extra rail entries (after Advanced); `t` is vue-i18n's translate.
@@ -36,6 +38,7 @@ export default {
     features.airshow && { path: '/settings/airshow', label: t('settingsLayout.screenMirroring'), sub: true },
     features.airshow && { path: '/settings/airshow-advanced', label: t('settingsLayout.screenMirroringAdvanced'), sub: 2 },
     features.srtSink && { path: '/settings/srt-sink', label: t('settingsLayout.videoReceiver'), sub: true },
+    features.videoSender && { path: '/settings/video-sender', label: t('settingsLayout.videoSender'), sub: true },
     features.revelation && { path: '/settings/revelation', label: t('settingsLayout.revelationPeering'), sub: true },
   ],
   // Run whenever Settings opens, to refresh whatever railCategories reads.

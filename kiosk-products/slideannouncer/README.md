@@ -49,7 +49,7 @@ mirroring: AirShow mode and background mode).
 The platform's updaters won't restart the kiosk or reboot while
 `/run/slide-announcer/update-hold` exists (platform `docs/DEVICE_CONTRACT.md`,
 "Update hold"). `backend/update_hold.py` keeps it current, holding for: a LAN
-video stream (`video_stream`), a Revelation presentation (`revelation`), an
+video stream (`video_stream`), the LAN video sender transmitting (`video_send`), a Revelation presentation (`revelation`), an
 AirShow cast (`airshow_casting`), an unfinished video picked from a menu show
 (`play_once_video`), and a live channel someone chose with the remote
 (`live_channel`; one that is up only because it was pinned at shutdown doesn't
@@ -57,6 +57,23 @@ count). Ordinary announcement slides never hold. The last two exist only in the
 kiosk page, which reports them to `POST /api/local/playback-state` every 5
 seconds (`Slideshow.vue`); a page that goes quiet for 30 seconds is treated as
 playing nothing. The hold lingers 60 seconds after its last reason ends.
+
+## LAN video sender (HDMI capture)
+
+`backend/video_sender.py`, Settings > LAN Video Sender: captures a TC358743 HDMI-to-CSI
+board (camera connector, not display) and sends 1080p30 H.264 over SRT (waiting for a
+viewer, or calling a receiver) or RIST. No audio. It reports no board / no cable / no
+signal / running, and keeps ffmpeg running only while there is a signal.
+
+The board's driver must be loaded at boot: build the image with
+`SLIDE_ANNOUNCER_BOOT_CONFIG_EXTRA` holding `dtoverlay=tc358743` and, on a second line,
+`dtoverlay=tc358743-audio` (platform `.env.example`; this
+replaces any other extra lines, so keep those too). Devices at 0.5.0_0.5.0 get both lines
+from the `hotfixes/0.5.0_0.5.1` hotfix instead. To try it until the next reboot:
+`sudo dtoverlay tc358743`.
+
+Wiring (including the four audio wires, not used yet) and open TODOs:
+[`docs/LAN_VIDEO_SENDER.md`](docs/LAN_VIDEO_SENDER.md).
 
 ## LAN video receiver (SRT/RIST)
 
