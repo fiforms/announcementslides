@@ -1,0 +1,658 @@
+#!/usr/bin/python3
+"""AirShow screen mirroring on the Slide Announcer (AirPlay, Miracast, Google
+Cast, DLNA). See kiosk-products/slideannouncer/docs/AIRSHOW.md.
+
+Subcommands:
+
+  session attended CHROMIUM...
+      AirShow mode (slide-announcer-airshow.service). Runs inside that unit's
+      labwc session (kiosk-start.sh execs this as KIOSK_SESSION_WRAPPER, with
+      Chromium's command line, which this mode ignores). New senders get the
+      approval prompt; Home/Back on the remote quits, and the unit's
+      ExecStopPost brings the slideshow back.
+
+  session background CHROMIUM...
+      The kiosk unit's session (product.env's KIOSK_SESSION_WRAPPER). AirShow
+      runs behind Chromium whenever one of two things wants it:
+        - background mirroring (Settings > Features > Screen Mirroring), known
+          senders only, all protocols;
+        - the LAN video receiver with AirShow as its engine (Settings > LAN
+          Video Receiver): SRT/RIST listening, with every mirroring protocol off
+          unless mirroring is also on. The stream settings come from
+          STREAM_FILE, which the local app keeps current; they are written to
+          AirShow's [stream] settings before each start.
+      Without AirShow installed this just execs Chromium, exactly as the kiosk
+      always did. Otherwise it supervises Chromium (and with nothing wanted that
+      is all it does, so a setting turned on later is picked up without a kiosk
+      restart). To start AirShow it waits until its window is on screen, then
+      runs Chromium on top. While a sender is
+      casting or streaming, AirShow's session hooks have Chromium stopped,
+      revealing AirShow; when the session ends Chromium is started again. If
+      what's wanted changes (a setting, the passphrase), AirShow is restarted
+      with it once no one is casting, and Chromium restarted above it. While
+      HOLD_FILE exists (a Revelation presentation or legacy-bridge stream is on
+      screen) AirShow is stopped if it's mirroring, so its Wi-Fi Direct
+      listening can't cost those streams packets; afterwards it starts again.
+      Home, Back, Escape or Menu on the remote while AirShow is showing something
+      interrupts it: AirShow quits, the slideshow returns (so Menu and Settings
+      can be used) and PAUSE_FILE appears. AirShow comes back when the local app
+      removes that file ("Return to stream" in the Menu) or after
+      PAUSE_IDLE_SECONDS without a key press.
+      If Chromium exits on its own, this exits too, so labwc exits and the
+      unit's Restart=always recovers it as before.
+
+  prepare-registry [background]
+      ExecStartPre of the AirShow unit (and, with "background", of the kiosk
+      unit when AirShow is wanted there): builds the GStreamer registry
+      outside labwc, where AirShow's own first scan fails. See below.
+
+  hook
+      AirShow's --on-session-start/--on-session-end command (reads
+      AIRSHOW_SESSION). Only records the state; the session supervisor acts.
+
+  return-to-kiosk
+      slide-announcer-airshow.service's ExecStopPost: start the slideshow
+      again, unless the display was put to sleep or the system is shutting
+      down.
+
+  list | forget <identifier|name|all>
+      airshow --list-remembered / --forget-remembered against the kiosk's
+      AirShow settings. Run as slideannouncer (or root, which switches to it).
+
+stdlib only, /usr/bin/python3: it must work without the local app's venv.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+AIRSHOW = "/usr/bin/airshow"
+KIOSK_USER = "slideannouncer"
+KIOSK_UNIT = "slide-announcer-kiosk.service"
+# QSettings ($XDG_CONFIG_HOME/AirShow/AirShow.conf) must persist: the kiosk
+# user's home is on the tmpfs /var overlay, which would forget every approved
+# sender at reboot.
+CONFIG_HOME = Path("/data/airshow")
+SETTINGS_FILE = Path("/data/status/airshow.json")  # written by the local app
+SLEEP_MARKER = Path("/run/slide-announcer/kiosk-sleeping")
+# Written by the local app (backend/airshow.py) while an SRT/RIST stream or a
+# Revelation presentation is on screen: background mirroring pauses, because
+# AirShow's Wi-Fi Direct listening takes the radio off channel and costs those
+# streams packets.
+HOLD_FILE = Path("/run/slide-announcer/airshow-hold")
+# Written by the local app (backend/srt_sink.py, sync_airshow_stream()):
+# {"stream": {<AirShow [stream] keys>}}, empty while AirShow isn't the LAN video
+# receiver or the receiver is off. Holds the stream passphrase, so it's only
+# ever read here and copied to AirShow's settings file (also under /data).
+STREAM_FILE = Path("/data/status/airshow-stream.json")
+# Ours: exists while someone has interrupted a stream or cast with the remote. The
+# local app (backend/airshow.py) touches it on key presses, which restarts the
+# idle time, and removes it to resume.
+PAUSE_FILE = Path("/run/slide-announcer/airshow-interrupted")
+PAUSE_IDLE_SECONDS = 300.0
+# Written by the Revelation peer daemon while a presentation is open; cleared
+# here whenever Chromium starts, since it always opens the kiosk's own page.
+REVELATION_PRESENTING_FLAG = Path("/run/slide-announcer/revelation-presenting")
+
+# Home (KEY_HOMEPAGE) and Back (KEY_BACK) on the 2.4 GHz remote in keyboard
+# mode. Never Power (116): logind and the power-button service own it.
+QUIT_KEYS = "172,158"
+# Background mode takes Escape (1) and Menu (KEY_COMPOSE 127, KEY_MENU 139) too:
+# nothing else there uses them (no approval prompt), and any of them should get
+# a person back to the slideshow. AirShow only sees keys while it has the focus,
+# i.e. while Chromium is stopped.
+BACKGROUND_QUIT_KEYS = QUIT_KEYS + ",1,127,139"
+READY_TIMEOUT_SECONDS = 30.0
+POLL_SECONDS = 0.25
+STOP_TIMEOUT_SECONDS = 8.0  # AirShow restores wpa_supplicant's P2P settings on SIGTERM
+WANT_POLL_SECONDS = 1.0  # how often the settings files are re-read while supervising
+
+
+# Must match backend/airshow.py PROTOCOLS: AirShow's --disable names.
+PROTOCOLS = ("airplay", "cast", "miracast", "wifi-direct-sources", "dlna", "airshow")
+
+
+def log(message: str) -> None:
+    print(f"slide-announcer-airshow: {message}", flush=True)
+
+
+def read_settings(path: Path | None = None) -> dict:
+    try:
+        data = json.loads((path or SETTINGS_FILE).read_text())
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    disabled = data.get("disabled_protocols")
+    disabled = disabled if isinstance(disabled, list) else []
+    return {
+        "enabled": data.get("enabled") is True,
+        "background": data.get("background") is True,
+        "disabled_protocols": [p for p in PROTOCOLS if p in disabled],
+    }
+
+
+def background_active(settings: dict) -> bool:
+    """Background mirroring runs only while the feature itself is on."""
+    return settings["enabled"] and settings["background"]
+
+
+# The only [stream] keys copied into AirShow's settings (docs/streams.md in its
+# repo): the file is shared state, so nothing else is let through, and each key
+# has a type, so a bad file can't break the INI syntax.
+STREAM_KEYS = {
+    "srtListenPort": int, "srtUrl": str, "srtPassphrase": str, "srtKeyLength": int,
+    "srtStreamId": str, "srtLatency": int,
+    "ristListenPort": int, "ristUrl": str, "ristProfile": str, "ristSecret": str,
+    "ristAesType": int, "ristLatency": int,
+    "ristMulticastGroup": str, "ristMulticastInterface": str, "ristMulticastSources": str,
+}
+
+
+def read_stream_settings(path: Path | None = None, attended: bool = False) -> dict:
+    """STREAM_FILE's keys that are known and well-typed, else {}. A file marked
+    `attended_only` (a password-less SRT listener, which AirShow can't ask
+    anyone to approve) is honoured only by AirShow mode, never the background
+    AirShow."""
+    try:
+        content = json.loads((path or STREAM_FILE).read_text())
+        data = content.get("stream")
+        if content.get("attended_only") is True and not attended:
+            return {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    clean = {}
+    for key, kind in STREAM_KEYS.items():
+        value = data.get(key)
+        if kind is int and type(value) is int:
+            clean[key] = value
+        elif kind is str and isinstance(value, str) and value and value.isprintable():
+            clean[key] = value
+    return clean
+
+
+def stream_section(stream: dict) -> str:
+    """AirShow's [stream] section as QSettings reads it: strings quoted (a
+    comma would otherwise make a passphrase a list), with \\ and \" escaped."""
+    lines = ["[stream]"]
+    for key in STREAM_KEYS:
+        if key not in stream:
+            continue
+        value = stream[key]
+        if isinstance(value, str):
+            value = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        lines.append(f"{key}={value}")
+    return "\n".join(lines) + "\n"
+
+
+def apply_stream_settings(stream: dict, conf: Path | None = None) -> None:
+    """Make AirShow's settings file's [stream] section exactly `stream` (removed
+    when empty, so a receiver that was switched off stops listening), leaving
+    every other line alone. AirShow rewrites the file itself as it saves things,
+    so this is only for use while it isn't running."""
+    conf = conf or CONFIG_HOME / "AirShow" / "AirShow.conf"
+    try:
+        lines = conf.read_text().splitlines(keepends=True)
+    except OSError:
+        lines = []
+    kept, skipping = [], False
+    for line in lines:
+        header = line.strip()
+        if header.startswith("[") and header.endswith("]"):
+            skipping = header == "[stream]"
+        if not skipping:
+            kept.append(line)
+    text = "".join(kept)
+    if stream:
+        text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + stream_section(stream)
+    elif len(kept) != len(lines) and text.strip():
+        text = text.rstrip("\n") + "\n"  # the blank line that separated the removed section
+    if text == "".join(lines):
+        return
+    conf.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = conf.with_name(conf.name + ".tmp")
+    tmp.write_text(text)
+    tmp.chmod(0o600)  # holds the passphrase
+    tmp.replace(conf)
+
+
+def wanted(settings: dict | None = None, stream: dict | None = None) -> tuple[bool, tuple, tuple]:
+    """(mirroring, stream items, disabled protocols): what AirShow is wanted
+    for right now. The tuples are so it can be compared and kept. Mirroring
+    with every protocol off is no mirroring."""
+    settings = read_settings() if settings is None else settings
+    stream = read_stream_settings() if stream is None else stream
+    disabled = tuple(settings["disabled_protocols"])
+    mirroring = background_active(settings) and len(disabled) < len(PROTOCOLS)
+    # A stream-only AirShow runs --policy closed, so the list is moot there:
+    # don't restart it over a change to it.
+    return mirroring, tuple(sorted(stream.items())), disabled if mirroring else ()
+
+
+def disable_args(disabled) -> list[str]:
+    return ["--disable", ",".join(disabled)] if disabled else []
+
+
+def airshow_wanted(want: tuple) -> bool:
+    return want[0] or bool(want[1])
+
+
+def is_held(path: Path | None = None) -> bool:
+    return (path or HOLD_FILE).exists()
+
+
+class Pause:
+    """An interruption by the remote, backed by PAUSE_FILE. Idle time is counted
+    from the last time the file's mtime was seen to change, on the monotonic
+    clock, so a time sync can't end it early."""
+
+    def __init__(self, path: Path | None = None, idle: float = PAUSE_IDLE_SECONDS):
+        self.path = path or PAUSE_FILE
+        self.idle = idle
+        self.active = False
+        self._mtime: int | None = None
+        self._since = 0.0
+
+    def begin(self, now: float) -> bool:
+        """False if the file can't be written: with no way to resume from the
+        Menu, the caller had better not pause."""
+        try:
+            self.path.write_text("")
+            self._mtime = self.path.stat().st_mtime_ns
+        except OSError as exc:
+            log(f"can't write {self.path} ({exc}); not pausing")
+            return False
+        self.active, self._since = True, now
+        return True
+
+    def end(self) -> None:
+        self.active = False
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def ended_because(self, now: float) -> str | None:
+        """Why an active pause is over (it is then ended), or None."""
+        if not self.active:
+            return None
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except OSError:
+            self.end()
+            return "asked to return to the stream"
+        if mtime != self._mtime:
+            self._mtime, self._since = mtime, now
+        elif now - self._since >= self.idle:
+            self.end()
+            return f"no key pressed for {self.idle:.0f}s"
+        return None
+
+
+def clear_presenting_flag() -> None:
+    try:
+        REVELATION_PRESENTING_FLAG.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def airshow_env(base: dict | None = None) -> dict:
+    env = dict(os.environ if base is None else base)
+    env["XDG_CONFIG_HOME"] = str(CONFIG_HOME)
+    env.pop("NOTIFY_SOCKET", None)
+    if has_v4l2_h264_decoder():
+        # AirShow's V4L2 H.264 decode is opt-in (a Pi 4 does 1080p30 streams
+        # at ~115% CPU instead of ~290% in software); an explicit setting wins.
+        env.setdefault("AIRSHOW_V4L2_DECODE", "1")
+    return env
+
+
+def has_v4l2_h264_decoder() -> bool:
+    """True on a Raspberry Pi with the bcm2835-codec stateful decoder (Pi 4 and
+    older; a Pi 5 has no H.264 hardware decoder)."""
+    try:
+        return any("bcm2835-codec-decode" in p.read_text()
+                   for p in Path("/sys/class/video4linux").glob("video*/name"))
+    except OSError:
+        return False
+
+
+def ensure_config_home() -> None:
+    try:
+        CONFIG_HOME.mkdir(mode=0o700, exist_ok=True)
+    except OSError as exc:
+        log(f"can't create {CONFIG_HOME} ({exc}); remembered senders won't persist")
+
+
+def runtime_dir() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+
+
+def casting_flag() -> Path:
+    return runtime_dir() / "airshow-casting"
+
+
+# --- GStreamer registry -----------------------------------------------------
+
+def prepare_registry(mode: str) -> int:
+    """ExecStartPre of both units, so outside labwc: build or refresh the kiosk
+    user's GStreamer registry (~/.cache/gstreamer-1.0, tmpfs, so once per boot).
+
+    Found on hardware: when AirShow itself does the first scan inside the labwc
+    session, gst-plugin-scanner dies after a plugin or two (cause not pinned
+    down; the same scan from a plain unit, SSH or systemd-run is fine), the
+    half-built registry (~15 of 272 plugins) is saved, and AirShow aborts with
+    "Missing GStreamer plugin 'appsink'" on every start until reboot. With a
+    complete registry, AirShow under labwc only validates it and starts fine.
+    `airshow --help` runs gst_init and AirShow's plugin check before printing
+    help; offscreen Qt so it needs no display. ~1.7 s cold, ~0.2 s warm."""
+    if mode == "background" and not airshow_wanted(wanted()):
+        return 0
+    if not os.access(AIRSHOW, os.X_OK):
+        return 0
+    env = airshow_env()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    try:
+        result = subprocess.run([AIRSHOW, "--help"], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        log("GStreamer registry: airshow --help timed out")
+        return 0
+    if result.returncode != 0:
+        log(f"GStreamer registry: airshow --help failed (status {result.returncode}): {result.stderr.strip()[-500:]}")
+    return 0  # never block the unit: AirShow reports a broken registry itself
+
+
+# --- AirShow mode -----------------------------------------------------------
+
+def attended() -> int:
+    ensure_config_home()
+    try:
+        apply_stream_settings(read_stream_settings(attended=True))
+    except OSError as exc:
+        log(f"can't update the stream settings ({exc})")
+    argv = [AIRSHOW, "--approval", "prompt", "--quit-keys", QUIT_KEYS,
+            *disable_args(read_settings()["disabled_protocols"])]
+    log("AirShow mode: " + " ".join(argv))
+    os.execve(AIRSHOW, argv, airshow_env())
+    return 1  # not reached
+
+
+# --- Background mode --------------------------------------------------------
+
+def background_argv(self_path: str, mirroring: bool = True, disabled=()) -> list[str]:
+    hook = f"{self_path} hook"
+    argv = [AIRSHOW, "--approval", "known-only", "--quit-keys", BACKGROUND_QUIT_KEYS,
+            "--on-session-start", hook, "--on-session-end", hook]
+    if not mirroring:
+        # Streams only: no mirroring protocol is advertised or listening, and
+        # no Wi-Fi Direct beacon takes the radio off channel.
+        argv += ["--policy", "closed"]
+    else:
+        argv += disable_args(disabled)
+    return argv
+
+
+def wait_ready(proc: subprocess.Popen, sock: socket.socket, timeout: float) -> bool:
+    """True once AirShow sends READY=1 (its window is on screen)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        sock.settimeout(min(0.5, max(0.01, deadline - time.monotonic())))
+        try:
+            if b"READY=1" in sock.recv(4096):
+                return True
+        except socket.timeout:
+            pass
+    return False
+
+
+def start_airshow(self_path: str, want: tuple) -> subprocess.Popen | None:
+    if not os.access(AIRSHOW, os.X_OK):
+        log(f"{AIRSHOW} is not installed; AirShow is off")
+        return None
+    ensure_config_home()
+    mirroring, stream, disabled = want
+    try:
+        apply_stream_settings(dict(stream))
+    except OSError as exc:
+        log(f"can't update the stream settings ({exc}); starting AirShow anyway")
+    sock_path = runtime_dir() / "airshow-notify.sock"
+    sock_path.unlink(missing_ok=True)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        sock.bind(str(sock_path))
+        env = airshow_env()
+        env["NOTIFY_SOCKET"] = str(sock_path)
+        argv = background_argv(self_path, mirroring, disabled)
+        log(("background mirroring" if mirroring else "stream receiver only") + ": " + " ".join(argv))
+        proc = subprocess.Popen(argv, env=env)
+        if wait_ready(proc, sock, READY_TIMEOUT_SECONDS):
+            log("AirShow is on screen; starting the slideshow above it")
+        elif proc.poll() is not None:
+            log(f"AirShow exited during startup (status {proc.returncode}); slideshow only")
+            return None
+        else:
+            # Starting Chromium now could map it under AirShow, but a kiosk with
+            # no slideshow is worse. Logged so it shows up when debugging.
+            log(f"no READY from AirShow after {READY_TIMEOUT_SECONDS:.0f}s; starting the slideshow anyway")
+        return proc
+    finally:
+        sock.close()
+        sock_path.unlink(missing_ok=True)
+
+
+def stop(proc: subprocess.Popen | None, name: str, timeout: float = STOP_TIMEOUT_SECONDS) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        log(f"{name} didn't stop in {timeout:.0f}s; killing it")
+        proc.kill()
+        proc.wait()
+
+
+def is_casting() -> bool:
+    try:
+        return casting_flag().read_text().strip() == "start"
+    except OSError:
+        return False
+
+
+def background(chromium_argv: list[str]) -> int:
+    if not chromium_argv:
+        log("no Chromium command line given")
+        return 2
+    if not os.access(AIRSHOW, os.X_OK):
+        clear_presenting_flag()
+        os.execvp(chromium_argv[0], chromium_argv)
+
+    casting_flag().unlink(missing_ok=True)
+    pause = Pause()
+    pause.end()  # one left by a previous session means nothing now
+    stopping = False
+
+    def on_signal(signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+
+    self_path = os.path.realpath(sys.argv[0])
+    airshow: subprocess.Popen | None = None
+    running_for: tuple | None = None  # the `want` AirShow was started with
+    failed_for: tuple | None = None  # a `want` AirShow died or didn't start on: not retried until it changes
+    chromium: subprocess.Popen | None = None
+    chromium_env = {k: v for k, v in os.environ.items() if k != "NOTIFY_SOCKET"}
+    want = wanted()
+    next_want_poll = time.monotonic() + WANT_POLL_SECONDS
+    status = 0
+    try:
+        while not stopping:
+            if time.monotonic() >= next_want_poll:
+                new_want, next_want_poll = wanted(), time.monotonic() + WANT_POLL_SECONDS
+                if new_want != want:
+                    log(f"AirShow settings changed (mirroring {'on' if new_want[0] else 'off'}, "
+                        f"stream receiver {'on' if new_want[1] else 'off'})")
+                    want = new_want
+
+            if airshow is not None and airshow.poll() == 0:
+                # We didn't stop it (stop() is always followed by airshow = None),
+                # so a quit key did.
+                airshow, quit_for, running_for = None, running_for, None
+                casting_flag().unlink(missing_ok=True)
+                if pause.begin(time.monotonic()):
+                    log("interrupted with the remote; back to the slideshow until asked to return "
+                        f"or {PAUSE_IDLE_SECONDS:.0f}s without a key press")
+                else:
+                    failed_for = quit_for  # as for a crash, rather than straight back on screen
+            elif airshow is not None and airshow.poll() is not None:
+                # No end hook comes after a crash: make sure the slideshow returns.
+                log(f"AirShow exited (status {airshow.returncode}); slideshow only until its settings change or the kiosk restarts")
+                airshow, failed_for = None, running_for
+                casting_flag().unlink(missing_ok=True)
+
+            casting = airshow is not None and is_casting()
+            # The hold exists for Wi-Fi Direct's sake, so a stream-only AirShow
+            # (no mirroring protocol, no beacon) ignores it.
+            held = is_held() and want[0]
+            if pause.active and not airshow_wanted(want):
+                pause.end()  # switched off meanwhile: nothing to return to
+            resumed = pause.ended_because(time.monotonic())
+            if resumed:
+                log(f"resuming AirShow: {resumed}")
+            target = want if airshow_wanted(want) and not held and not pause.active else None
+            if failed_for is not None and target != failed_for:
+                failed_for = None  # what it failed on is no longer wanted: a later retry is fine
+            if airshow is not None and running_for != target and not casting:
+                # A cast already on screen is left to finish; this runs after it.
+                if held:
+                    log("a video stream or presentation is on screen; pausing background mirroring")
+                else:
+                    log("applying new AirShow settings" if target else "AirShow is no longer wanted; stopping it")
+                stop(airshow, "AirShow")
+                airshow, running_for = None, None
+                casting_flag().unlink(missing_ok=True)
+                if not airshow_wanted(want):
+                    try:
+                        apply_stream_settings({})  # don't leave a passphrase lying in the file
+                    except OSError:
+                        pass
+            if airshow is None and target is not None and failed_for is None and not stopping:
+                airshow = start_airshow(self_path, target)
+                running_for = target if airshow is not None else None
+                failed_for = None if airshow is not None else target
+                if airshow is not None and chromium is not None:
+                    # AirShow's window maps on top: restart Chromium above it.
+                    stop(chromium, "Chromium")
+                    chromium = None
+
+            if chromium is not None and chromium.poll() is not None:
+                status = chromium.returncode
+                log(f"Chromium exited on its own (status {status}); ending the session")
+                break
+            casting = airshow is not None and is_casting()
+            if casting and chromium is not None:
+                log("a sender is casting or streaming; stopping the slideshow")
+                stop(chromium, "Chromium")
+                chromium = None
+            elif not casting and chromium is None:
+                if airshow is not None:
+                    log("no one is casting; starting the slideshow")
+                clear_presenting_flag()
+                chromium = subprocess.Popen(chromium_argv, env=chromium_env)
+            time.sleep(POLL_SECONDS)
+    finally:
+        stop(chromium, "Chromium")
+        stop(airshow, "AirShow")
+        casting_flag().unlink(missing_ok=True)
+        pause.end()
+    return status
+
+
+# --- hooks and helpers ------------------------------------------------------
+
+def hook() -> int:
+    state = os.environ.get("AIRSHOW_SESSION", "")
+    if state not in ("start", "end"):
+        log(f"hook: unexpected AIRSHOW_SESSION {state!r}")
+        return 2
+    flag = casting_flag()
+    tmp = flag.with_name(flag.name + ".tmp")
+    tmp.write_text(state + "\n")
+    tmp.replace(flag)
+    # AIRSHOW_DEVICE is chosen by the sender: logged via repr, never evaluated.
+    log(f"session {state}: {os.environ.get('AIRSHOW_PROTOCOL', '?')} {os.environ.get('AIRSHOW_DEVICE', '')!r}")
+    return 0
+
+
+def return_to_kiosk() -> int:
+    if SLEEP_MARKER.exists():
+        log("display is asleep; not starting the slideshow")
+        return 0
+    state = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True).stdout.strip()
+    if state == "stopping":
+        return 0
+    subprocess.run(["systemctl", "start", "--no-block", KIOSK_UNIT], check=False)
+    return 0
+
+
+def remembered(args: list[str]) -> int:
+    argv = [AIRSHOW, *args]
+    if os.geteuid() == 0:
+        argv = ["runuser", "-u", KIOSK_USER, "--", "env", f"XDG_CONFIG_HOME={CONFIG_HOME}", *argv]
+        return subprocess.run(argv).returncode
+    return subprocess.run(argv, env=airshow_env()).returncode
+
+
+def ensure_stdio() -> None:
+    """Open /dev/null on any of fds 0-2 that are closed. labwc starts its -S
+    session command with stdin closed, and AirShow inherits that. With fd 0
+    closed, GStreamer's plugin scan breaks (gst-plugin-scanner's pipes land
+    on fd 0) and AirShow aborts with "Missing GStreamer plugin 'appsink'";
+    reproduced on hardware with `airshow 0<&-`."""
+    for fd in (0, 1, 2):
+        try:
+            os.fstat(fd)
+        except OSError:
+            null = os.open(os.devnull, os.O_RDWR)
+            if null != fd:
+                os.dup2(null, fd)
+                os.close(null)
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["session"]:
+        ensure_stdio()
+    if len(argv) >= 2 and argv[0] == "session" and argv[1] == "attended":
+        return attended()
+    if len(argv) >= 2 and argv[0] == "session" and argv[1] == "background":
+        return background(argv[2:])
+    if argv == ["prepare-registry"]:
+        return prepare_registry("attended")
+    if argv == ["prepare-registry", "background"]:
+        return prepare_registry("background")
+    if argv == ["hook"]:
+        return hook()
+    if argv == ["return-to-kiosk"]:
+        return return_to_kiosk()
+    if argv == ["list"]:
+        return remembered(["--list-remembered"])
+    if len(argv) == 2 and argv[0] == "forget":
+        return remembered(["--forget-remembered", argv[1]])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

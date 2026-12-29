@@ -33,6 +33,11 @@ Subcommands:
       HOLD_FILE exists (a Revelation presentation or legacy-bridge stream is on
       screen) AirShow is stopped if it's mirroring, so its Wi-Fi Direct
       listening can't cost those streams packets; afterwards it starts again.
+      Home, Back, Escape or Menu on the remote while AirShow is showing something
+      interrupts it: AirShow quits, the slideshow returns (so Menu and Settings
+      can be used) and PAUSE_FILE appears. AirShow comes back when the local app
+      removes that file ("Return to stream" in the Menu) or after
+      PAUSE_IDLE_SECONDS without a key press.
       If Chromium exits on its own, this exits too, so labwc exits and the
       unit's Restart=always recovers it as before.
 
@@ -84,6 +89,11 @@ HOLD_FILE = Path("/run/slide-announcer/airshow-hold")
 # receiver or the receiver is off. Holds the stream passphrase, so it's only
 # ever read here and copied to AirShow's settings file (also under /data).
 STREAM_FILE = Path("/data/status/airshow-stream.json")
+# Ours: exists while someone has interrupted a stream or cast with the remote. The
+# local app (backend/airshow.py) touches it on key presses, which restarts the
+# idle time, and removes it to resume.
+PAUSE_FILE = Path("/run/slide-announcer/airshow-interrupted")
+PAUSE_IDLE_SECONDS = 300.0
 # Written by the Revelation peer daemon while a presentation is open; cleared
 # here whenever Chromium starts, since it always opens the kiosk's own page.
 REVELATION_PRESENTING_FLAG = Path("/run/slide-announcer/revelation-presenting")
@@ -91,6 +101,11 @@ REVELATION_PRESENTING_FLAG = Path("/run/slide-announcer/revelation-presenting")
 # Home (KEY_HOMEPAGE) and Back (KEY_BACK) on the 2.4 GHz remote in keyboard
 # mode. Never Power (116): logind and the power-button service own it.
 QUIT_KEYS = "172,158"
+# Background mode takes Escape (1) and Menu (KEY_COMPOSE 127, KEY_MENU 139) too:
+# nothing else there uses them (no approval prompt), and any of them should get
+# a person back to the slideshow. AirShow only sees keys while it has the focus,
+# i.e. while Chromium is stopped.
+BACKGROUND_QUIT_KEYS = QUIT_KEYS + ",1,127,139"
 READY_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.25
 STOP_TIMEOUT_SECONDS = 8.0  # AirShow restores wpa_supplicant's P2P settings on SIGTERM
@@ -232,6 +247,54 @@ def is_held(path: Path | None = None) -> bool:
     return (path or HOLD_FILE).exists()
 
 
+class Pause:
+    """An interruption by the remote, backed by PAUSE_FILE. Idle time is counted
+    from the last time the file's mtime was seen to change, on the monotonic
+    clock, so a time sync can't end it early."""
+
+    def __init__(self, path: Path | None = None, idle: float = PAUSE_IDLE_SECONDS):
+        self.path = path or PAUSE_FILE
+        self.idle = idle
+        self.active = False
+        self._mtime: int | None = None
+        self._since = 0.0
+
+    def begin(self, now: float) -> bool:
+        """False if the file can't be written: with no way to resume from the
+        Menu, the caller had better not pause."""
+        try:
+            self.path.write_text("")
+            self._mtime = self.path.stat().st_mtime_ns
+        except OSError as exc:
+            log(f"can't write {self.path} ({exc}); not pausing")
+            return False
+        self.active, self._since = True, now
+        return True
+
+    def end(self) -> None:
+        self.active = False
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def ended_because(self, now: float) -> str | None:
+        """Why an active pause is over (it is then ended), or None."""
+        if not self.active:
+            return None
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except OSError:
+            self.end()
+            return "asked to return to the stream"
+        if mtime != self._mtime:
+            self._mtime, self._since = mtime, now
+        elif now - self._since >= self.idle:
+            self.end()
+            return f"no key pressed for {self.idle:.0f}s"
+        return None
+
+
 def clear_presenting_flag() -> None:
     try:
         REVELATION_PRESENTING_FLAG.unlink(missing_ok=True)
@@ -325,7 +388,8 @@ def attended() -> int:
 
 def background_argv(self_path: str, mirroring: bool = True, disabled=()) -> list[str]:
     hook = f"{self_path} hook"
-    argv = [AIRSHOW, "--approval", "known-only", "--on-session-start", hook, "--on-session-end", hook]
+    argv = [AIRSHOW, "--approval", "known-only", "--quit-keys", BACKGROUND_QUIT_KEYS,
+            "--on-session-start", hook, "--on-session-end", hook]
     if not mirroring:
         # Streams only: no mirroring protocol is advertised or listening, and
         # no Wi-Fi Direct beacon takes the radio off channel.
@@ -413,6 +477,8 @@ def background(chromium_argv: list[str]) -> int:
         os.execvp(chromium_argv[0], chromium_argv)
 
     casting_flag().unlink(missing_ok=True)
+    pause = Pause()
+    pause.end()  # one left by a previous session means nothing now
     stopping = False
 
     def on_signal(signum, _frame):
@@ -440,7 +506,17 @@ def background(chromium_argv: list[str]) -> int:
                         f"stream receiver {'on' if new_want[1] else 'off'})")
                     want = new_want
 
-            if airshow is not None and airshow.poll() is not None:
+            if airshow is not None and airshow.poll() == 0:
+                # We didn't stop it (stop() is always followed by airshow = None),
+                # so a quit key did.
+                airshow, quit_for, running_for = None, running_for, None
+                casting_flag().unlink(missing_ok=True)
+                if pause.begin(time.monotonic()):
+                    log("interrupted with the remote; back to the slideshow until asked to return "
+                        f"or {PAUSE_IDLE_SECONDS:.0f}s without a key press")
+                else:
+                    failed_for = quit_for  # as for a crash, rather than straight back on screen
+            elif airshow is not None and airshow.poll() is not None:
                 # No end hook comes after a crash: make sure the slideshow returns.
                 log(f"AirShow exited (status {airshow.returncode}); slideshow only until its settings change or the kiosk restarts")
                 airshow, failed_for = None, running_for
@@ -450,7 +526,12 @@ def background(chromium_argv: list[str]) -> int:
             # The hold exists for Wi-Fi Direct's sake, so a stream-only AirShow
             # (no mirroring protocol, no beacon) ignores it.
             held = is_held() and want[0]
-            target = want if airshow_wanted(want) and not held else None
+            if pause.active and not airshow_wanted(want):
+                pause.end()  # switched off meanwhile: nothing to return to
+            resumed = pause.ended_because(time.monotonic())
+            if resumed:
+                log(f"resuming AirShow: {resumed}")
+            target = want if airshow_wanted(want) and not held and not pause.active else None
             if failed_for is not None and target != failed_for:
                 failed_for = None  # what it failed on is no longer wanted: a later retry is fine
             if airshow is not None and running_for != target and not casting:
@@ -495,6 +576,7 @@ def background(chromium_argv: list[str]) -> int:
         stop(chromium, "Chromium")
         stop(airshow, "AirShow")
         casting_flag().unlink(missing_ok=True)
+        pause.end()
     return status
 
 
