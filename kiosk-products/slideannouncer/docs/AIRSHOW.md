@@ -61,7 +61,7 @@ back on.
 | Started by | Menu → **Screen Mirroring**, or Settings → Features → Screen Mirroring → **Open Screen Mirroring & Pair Devices** | Settings → Features → Screen Mirroring → Mirroring Mode → **Always On** (**Manual** is AirShow mode only) |
 | Unit | `slide-announcer-airshow.service` (`Conflicts=` the kiosk) | inside `slide-announcer-kiosk.service` |
 | New senders | Allow/Deny prompt, answered with the remote (Enter allows) | rejected silently (`--approval known-only`) |
-| Leaves by | Home or Back on the remote (`--quit-keys 172,158`) | the sender disconnecting (≈5 s later) |
+| Leaves by | Home or Back on the remote (`--quit-keys 172,158`) | the sender disconnecting (≈5 s later), or Home, Back, Escape or Menu on the remote (interrupts it, below) |
 
 Both modes share one settings file, `/data/airshow/AirShow/AirShow.conf`
 (`XDG_CONFIG_HOME=/data/airshow`), so a sender approved in AirShow mode is
@@ -103,6 +103,27 @@ After a session, Chromium restarts on `/kiosk`. Its state and CDP connection
 start over, which takes a few seconds; that's the price of the stop/start design.
 Turning background mirroring on or off (Always On/Manual, or the feature switch) restarts the kiosk unit
 to apply it.
+
+### Interrupting with the remote
+
+A stream or background cast has the whole screen and Chromium is stopped, so the
+Menu and Settings can't be reached. AirShow therefore runs with `--quit-keys
+172,158,1,127,139` (Home, Back, Escape, Menu) here too. When it exits with status 0
+without the wrapper having stopped it, someone pressed one:
+
+- The wrapper creates `/run/slide-announcer/airshow-interrupted`, leaves AirShow off
+  and starts Chromium on `/kiosk`. (Any other exit status is a crash, as before.)
+- While the file exists, the Menu offers **Return to Stream**
+  (`POST /api/local/airshow/resume`, which removes the file). Key presses anywhere in
+  the local app touch it (`POST /api/local/airshow/activity`, at most every 10 s).
+- The wrapper starts AirShow again when the file is gone, or after 5 minutes
+  (`PAUSE_IDLE_SECONDS`) without a touch. Settings changed meanwhile apply then; if
+  nothing wants AirShow any more, the interruption just ends.
+
+Coming back, AirShow's idle screen and the slideshow show briefly before the stream
+does. RIST reconnects by itself if the sender is still going; an SRT sender has to
+reconnect (OBS retries), and a mirroring phone or laptop has to be started again.
+While interrupted, nothing can be received, new streams and casts included.
 
 ### Pausing for streams and presentations
 

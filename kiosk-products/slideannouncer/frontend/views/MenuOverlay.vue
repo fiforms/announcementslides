@@ -10,6 +10,7 @@ import { menuOpen, closeMenu } from '@core/menuOverlay.js'
 import { shows, pinnedShowId, pinShow } from '../slideshowState.js'
 import { features, loadFeatures } from '../features.js'
 import { groupShows } from '../showFolders.js'
+import { loadInterrupted, noteKeyForStream, returnToStream, streamInterrupted } from '../interruptedStream.js'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -66,6 +67,21 @@ function onKeydown(event) {
 window.addEventListener('keydown', onKeydown, true)
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
+// This component is mounted on every route, so it is also where key presses
+// anywhere (Settings included) are noticed.
+loadInterrupted()
+window.addEventListener('keydown', noteKeyForStream, true)
+onBeforeUnmount(() => window.removeEventListener('keydown', noteKeyForStream, true))
+
+async function resumeStream() {
+  try {
+    await returnToStream()
+    closeMenu()
+  } catch {
+    // Leave the Menu open so it can be tried again.
+  }
+}
+
 async function selectShow(show) {
   // "Main" is always represented as null server-side (see pin-show's
   // contract) rather than its own id, so an explicit re-pin to Main
@@ -97,6 +113,7 @@ watch(menuOpen, (open) => {
   // Reopen in the folder the last show was picked from (easier to scan
   // through channels); forget it if the folder no longer exists.
   if (!openFolder.value) openFolderKey.value = null
+  loadInterrupted()
   if (!features.loaded) loadFeatures().catch(() => {})
   if (openFolder.value) {
     nextTick(() => {
@@ -162,6 +179,9 @@ watch(openFolder, (folder) => {
       </template>
       <template v-if="!openFolder">
         <div class="menu-divider" />
+        <button v-if="streamInterrupted" class="list-item" @click="resumeStream">
+          {{ t('menu.returnToStream') }}
+        </button>
         <button v-if="features.airshow" class="list-item" @click="openScreenMirroring">
           {{ t('menu.screenMirroring') }}
         </button>

@@ -8,6 +8,8 @@ kiosk session (background mode). This module only:
   - starts AirShow mode (the unit's Conflicts= stops the slideshow),
   - keeps HOLD_FILE up to date: background mirroring pauses while an SRT/RIST
     stream or a Revelation presentation is on screen,
+  - reports, extends and ends an interruption (someone pressed Home on the
+    remote during a stream or cast; INTERRUPTED_FILE),
   - lists and forgets remembered senders through AirShow's own CLI.
 """
 import asyncio
@@ -29,6 +31,10 @@ SETTINGS_FILE = Path("/data/status/airshow.json")
 # background mirroring should be paused. /run/slide-announcer is
 # root:slideannouncer 0775 (slide-announcer-power-button-dirs.service).
 HOLD_FILE = Path("/run/slide-announcer/airshow-hold")
+# Made by the session wrapper (its PAUSE_FILE) when the remote interrupts a stream
+# or cast. Touching it restarts the wrapper's 5-minute idle time; removing it
+# brings AirShow back.
+INTERRUPTED_FILE = Path("/run/slide-announcer/airshow-interrupted")
 # Written by the Revelation peer daemon while a presentation is on screen.
 REVELATION_PRESENTING_FLAG = Path("/run/slide-announcer/revelation-presenting")
 CLI_TIMEOUT_SECONDS = 10
@@ -200,11 +206,30 @@ def read_hold(path: Path | None = None) -> list[str]:
     return [r for r in reasons if isinstance(r, str)]
 
 
+def interrupted(path: Path | None = None) -> bool:
+    return (path or INTERRUPTED_FILE).exists()
+
+
+def note_activity(path: Path | None = None) -> bool:
+    """A key was pressed on the kiosk: keep an interruption going. False if there
+    is none (never creates the file, which only the wrapper may do)."""
+    try:
+        os.utime(path or INTERRUPTED_FILE)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def resume(path: Path | None = None) -> None:
+    (path or INTERRUPTED_FILE).unlink(missing_ok=True)
+
+
 async def status() -> dict:
     settings = read_settings()
     return {
         "installed": installed(),
         **settings,
+        "interrupted": interrupted(),
         "paused_for": read_hold() if background_active(settings) else [],
     }
 

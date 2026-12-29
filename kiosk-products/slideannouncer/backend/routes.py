@@ -305,6 +305,20 @@ async def airshow_start():
     return {"started": True}
 
 
+@router.post("/api/local/airshow/activity")
+def airshow_activity():
+    return {"interrupted": airshow.note_activity()}
+
+
+@router.post("/api/local/airshow/resume")
+def airshow_resume():
+    try:
+        airshow.resume()
+    except OSError as exc:
+        raise _airshow_call_failed(exc) from exc
+    return {"interrupted": False}
+
+
 class AirShowEnabledRequest(BaseModel):
     enabled: bool
 

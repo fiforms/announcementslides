@@ -3,6 +3,9 @@ import asyncio
 import importlib.machinery
 import importlib.util
 import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -206,7 +209,7 @@ def test_status_reports_pause_only_while_background_runs(tmp_path, monkeypatch):
     airshow.write_settings({"enabled": True, "background": True})
     assert asyncio.run(airshow.status()) == {
         "installed": True, "enabled": True, "background": True, "disabled_protocols": [],
-        "paused_for": ["video_stream"]}
+        "interrupted": False, "paused_for": ["video_stream"]}
 
 
 # --- AirShow as the LAN video receiver (stream settings) ------------------
@@ -324,3 +327,141 @@ def test_script_prepare_registry_runs_for_a_stream_receiver(tmp_path, monkeypatc
     script.STREAM_FILE.write_text('{"stream": {"srtListenPort": 7002}}')
     script.prepare_registry("background")
     assert calls == [[script.AIRSHOW, "--help"]]
+
+
+# --- Interrupting with the remote -------------------------------------------
+
+def test_interrupted_activity_and_resume(tmp_path):
+    flag = tmp_path / "airshow-interrupted"
+    assert not airshow.interrupted(flag)
+    assert airshow.note_activity(flag) is False and not flag.exists()  # only the wrapper makes it
+    flag.write_text("")
+    os.utime(flag, (1, 1))
+    assert airshow.interrupted(flag) and airshow.note_activity(flag) is True
+    assert flag.stat().st_mtime > 1
+    airshow.resume(flag)
+    airshow.resume(flag)
+    assert not airshow.interrupted(flag)
+
+
+def test_script_and_backend_agree_on_the_interrupted_file():
+    assert _load_script().PAUSE_FILE == airshow.INTERRUPTED_FILE
+
+
+def test_script_pause_ends_when_idle_and_a_key_press_extends_it(tmp_path):
+    script = _load_script()
+    pause = script.Pause(tmp_path / "p", idle=300)
+    assert pause.ended_because(0) is None  # not active
+    assert pause.begin(1000) and pause.path.exists()
+    assert pause.ended_because(1299) is None
+    os.utime(pause.path, (5, 5))
+    assert pause.ended_because(1299.5) is None
+    assert pause.ended_because(1599) is None and pause.active
+    assert "no key" in pause.ended_because(1600)
+    assert not pause.active and not pause.path.exists()
+
+
+def test_script_pause_ends_when_the_file_is_removed(tmp_path):
+    pause = _load_script().Pause(tmp_path / "p")
+    pause.begin(0)
+    airshow.resume(pause.path)
+    assert "return" in pause.ended_because(1)
+    assert not pause.active
+
+
+def test_script_pause_needs_a_writable_file(tmp_path):
+    pause = _load_script().Pause(tmp_path / "missing" / "p")
+    assert pause.begin(0) is False and not pause.active
+
+
+FAKE_AIRSHOW = """#!/usr/bin/python3 -I
+import os, signal, socket, sys, time
+from pathlib import Path
+d = Path(__file__).parent
+with open(d / "log", "a") as f: f.write("airshow\\n")
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.connect(os.environ["NOTIFY_SOCKET"]); s.send(b"READY=1")
+(d / "airshow-casting").write_text("start")
+while not (d / "exit").exists(): time.sleep(0.02)
+code = int((d / "exit").read_text()); (d / "exit").unlink(); sys.exit(code)
+"""
+FAKE_CHROMIUM = """#!/usr/bin/python3 -I
+import time
+from pathlib import Path
+with open(Path(__file__).parent / "log", "a") as f: f.write("chromium\\n")
+time.sleep(60)
+"""
+
+
+@pytest.fixture
+def session(tmp_path):
+    """The real wrapper supervising stand-ins for AirShow (casting at once, exits
+    with the status written to `exit`) and Chromium."""
+    if not SCRIPT.exists():
+        pytest.skip(f"{SCRIPT} not found (set PRODUCT_ROOT)")
+    for name, text in (("airshow", FAKE_AIRSHOW), ("chromium", FAKE_CHROMIUM)):
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+    (tmp_path / "stream.json").write_text('{"stream": {"ristListenPort": 5000}}')
+    driver = f"""
+import importlib.machinery, importlib.util, sys
+from pathlib import Path
+d = Path({str(tmp_path)!r})
+sys.dont_write_bytecode = True
+l = importlib.machinery.SourceFileLoader("s", {str(SCRIPT)!r})
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("s", l)); l.exec_module(m)
+m.AIRSHOW, m.CONFIG_HOME, m.SETTINGS_FILE = str(d / "airshow"), d / "conf", d / "none"
+m.HOLD_FILE, m.STREAM_FILE, m.PAUSE_FILE = d / "hold", d / "stream.json", d / "interrupted"
+m.REVELATION_PRESENTING_FLAG = d / "presenting"
+m.PAUSE_IDLE_SECONDS = 300.0
+m.POLL_SECONDS, m.WANT_POLL_SECONDS = 0.02, 0.05
+sys.exit(m.background([str(d / "chromium")]))
+"""
+    proc = subprocess.Popen([sys.executable, "-c", driver], env={**os.environ, "XDG_RUNTIME_DIR": str(tmp_path)})
+    yield tmp_path
+    proc.terminate()
+    assert proc.wait(10) == 0
+    assert not (tmp_path / "interrupted").exists()
+
+
+def _until(condition, seconds=8.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _log(d):
+    return (d / "log").read_text().split() if (d / "log").exists() else []
+
+
+def test_script_quit_key_brings_the_slideshow_and_resume_brings_airshow(session):
+    assert _until(lambda: _log(session) == ["airshow"])
+    time.sleep(0.3)
+    (session / "exit").write_text("0")
+    assert _until(lambda: (session / "interrupted").exists() and _log(session) == ["airshow", "chromium"])
+    time.sleep(0.4)
+    assert _log(session) == ["airshow", "chromium"]  # stays interrupted
+    airshow.resume(session / "interrupted")
+    assert _until(lambda: _log(session)[:3] == ["airshow", "chromium", "airshow"])
+
+
+def test_script_crash_is_not_an_interruption(session):
+    assert _until(lambda: _log(session) == ["airshow"])
+    time.sleep(0.3)
+    (session / "exit").write_text("3")
+    assert _until(lambda: "chromium" in _log(session))
+    time.sleep(0.3)
+    assert _log(session) == ["airshow", "chromium"] and not (session / "interrupted").exists()
+
+
+def test_script_interruption_ends_when_the_receiver_is_switched_off(session):
+    assert _until(lambda: _log(session) == ["airshow"])
+    time.sleep(0.3)
+    (session / "exit").write_text("0")
+    assert _until((session / "interrupted").exists)
+    (session / "stream.json").write_text('{"stream": {}}')
+    assert _until(lambda: not (session / "interrupted").exists())
+    assert _log(session).count("airshow") == 1

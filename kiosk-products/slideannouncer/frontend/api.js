@@ -54,6 +54,8 @@ export const api = {
     }),
   airshowStatus: () => request('/api/local/airshow'),
   airshowStart: () => request('/api/local/airshow/start', { method: 'POST' }),
+  airshowActivity: () => request('/api/local/airshow/activity', { method: 'POST' }),
+  airshowResume: () => request('/api/local/airshow/resume', { method: 'POST' }),
   setAirshowEnabled: (enabled) =>
     request('/api/local/airshow/enabled', {
       method: 'POST',
